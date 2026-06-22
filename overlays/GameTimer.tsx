@@ -20,7 +20,7 @@ export default function GameTimer({
   startQuarter: propStartQuarter,
   startTime: propStartTime,
   useApi = true,
-  apiUrl = "http://localhost:8080/api/game",
+  apiUrl = "/api/game",
   showReplay = false,
 }: GameTimerProps) {
   const [apiData, setApiData] = useState<any>(null);

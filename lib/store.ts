@@ -11,12 +11,22 @@ export interface KeybindMap {
   [key: string]: string;
 }
 
+export interface InputOverlayEntry {
+  enabled: boolean;
+  props: Record<string, any>;
+}
+
+export interface InputOverlayConfig {
+  overlays: Record<string, InputOverlayEntry>;
+}
+
 export interface AppState {
   preview: OverlayState[];
   live: OverlayState[];
   keybinds: KeybindMap;
   previewOverlayProps: Record<string, Record<string, any>>;
   liveOverlayProps: Record<string, Record<string, any>>;
+  inputOverlayConfigs: Record<string, InputOverlayConfig>;
 }
 
 const STORAGE_KEY = "vmix-ov-state-v2";
@@ -65,6 +75,7 @@ const defaultState: AppState = {
   keybinds: {},
   previewOverlayProps: JSON.parse(JSON.stringify(defaults)),
   liveOverlayProps: JSON.parse(JSON.stringify(defaults)),
+  inputOverlayConfigs: {},
 };
 
 function createStore() {
@@ -87,6 +98,7 @@ function createStore() {
         keybinds: parsed.keybinds ?? {},
         previewOverlayProps: parsed.previewOverlayProps ? mergeOverlayProps(parsed.previewOverlayProps, d) : JSON.parse(JSON.stringify(d)),
         liveOverlayProps: parsed.liveOverlayProps ? mergeOverlayProps(parsed.liveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
+        inputOverlayConfigs: parsed.inputOverlayConfigs ?? {},
       };
     } else {
       state = JSON.parse(JSON.stringify(defaultState));
@@ -185,6 +197,37 @@ function createStore() {
     emit();
   }
 
+  function setInputOverlayConfig(inputKey: string, config: InputOverlayConfig | null) {
+    const next = { ...state.inputOverlayConfigs };
+    if (config) {
+      next[inputKey] = config;
+    } else {
+      delete next[inputKey];
+    }
+    state = { ...state, inputOverlayConfigs: next };
+    emit();
+  }
+
+  function applyInputOverlayConfig(inputKey: string) {
+    const config = state.inputOverlayConfigs?.[inputKey];
+    if (!config) return;
+    const nextPreview = state.preview.map((s) => {
+      const entry = config.overlays[s.id];
+      if (entry) return { ...s, enabled: entry.enabled };
+      return s;
+    });
+    const nextProps: Record<string, Record<string, any>> = {};
+    for (const [overlayId, entry] of Object.entries(config.overlays)) {
+      nextProps[overlayId] = { ...(state.previewOverlayProps[overlayId] ?? {}), ...entry.props };
+    }
+    state = {
+      ...state,
+      preview: nextPreview,
+      previewOverlayProps: { ...state.previewOverlayProps, ...nextProps },
+    };
+    transitionToLive();
+  }
+
   return {
     getState,
     subscribe,
@@ -193,6 +236,8 @@ function createStore() {
     setKeybind,
     transitionToLive,
     setOverlayProp,
+    setInputOverlayConfig,
+    applyInputOverlayConfig,
   };
 }
 

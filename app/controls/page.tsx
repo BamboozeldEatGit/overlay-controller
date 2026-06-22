@@ -14,6 +14,7 @@ const serverSnapshot: AppState = {
   keybinds: {},
   previewOverlayProps: {},
   liveOverlayProps: {},
+  inputOverlayConfigs: {},
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -127,6 +128,7 @@ export default function Controls() {
           />
           <a href="/" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Dashboard</a>
           <span className="text-sm text-zinc-100">Controls</span>
+          <a href="/inputs" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Inputs</a>
           <a href="/streamout" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Stream Output &rarr;</a>
         </div>
       </header>

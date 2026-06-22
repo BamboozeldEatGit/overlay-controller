@@ -55,7 +55,7 @@ export default function ScoreBoard({
   quarter: propQuarter,
   gameClock: propGameClock,
   useApi = true,
-  apiUrl = "http://localhost:8080/api/game",
+  apiUrl = "/api/game",
 }: ScoreBoardProps) {
   const [apiData, setApiData] = useState<GameData | null>(null);
   const [apiKey, setApiKey] = useState(0);

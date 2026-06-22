@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { overlays, overlayImports, type AnimationPhase } from "@/overlays/registry";
+import { useVmixAutoApply } from "@/lib/useVmixAutoApply";
 
 const STORAGE_KEY = "vmix-ov-state-v2";
 
@@ -90,6 +91,7 @@ function OverlayAnim({ phase, offsetX, offsetY, zIndex, children }: {
 }
 
 export default function StreamOut() {
+  useVmixAutoApply();
   const [live, setLive] = useState(readLive);
   const [liveOverlayProps, setLiveOverlayProps] = useState(readLiveOverlayProps);
   const [transitionKeys, setTransitionKeys] = useState<Record<string, number>>({});

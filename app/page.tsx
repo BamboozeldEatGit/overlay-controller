@@ -15,6 +15,7 @@ const serverSnapshot: AppState = {
   keybinds: {},
   previewOverlayProps: {},
   liveOverlayProps: {},
+  inputOverlayConfigs: {},
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -110,6 +111,9 @@ export default function Home() {
         <div className="flex items-center gap-3">
           <a href="/controls" className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
             Controls
+          </a>
+          <a href="/inputs" className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
+            Inputs
           </a>
           <a href="/streamout" className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
             Stream Output &rarr;
