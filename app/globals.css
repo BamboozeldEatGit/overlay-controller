@@ -124,3 +124,73 @@ body {
   from { opacity: 0; transform: translateY(16px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ── Industrial reveal animations ── */
+
+@keyframes industrial-slide-from-left {
+  from { opacity: 0; transform: translateX(-120px); clip-path: inset(0 100% 0 0); }
+  60%  { opacity: 1; transform: translateX(8px); clip-path: inset(0 0% 0 0); }
+  80%  { transform: translateX(-4px); }
+  to   { opacity: 1; transform: translateX(0); clip-path: inset(0 0% 0 0); }
+}
+
+@keyframes industrial-slide-from-right {
+  from { opacity: 0; transform: translateX(120px); clip-path: inset(0 0 0 100%); }
+  60%  { opacity: 1; transform: translateX(-8px); clip-path: inset(0 0 0 0%); }
+  80%  { transform: translateX(4px); }
+  to   { opacity: 1; transform: translateX(0); clip-path: inset(0 0 0 0%); }
+}
+
+@keyframes industrial-slide-from-bottom {
+  from { opacity: 0; transform: translateY(60px); }
+  60%  { opacity: 1; transform: translateY(-6px); }
+  80%  { transform: translateY(3px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes industrial-slide-from-top {
+  from { opacity: 0; transform: translateY(-60px); }
+  60%  { opacity: 1; transform: translateY(6px); }
+  80%  { transform: translateY(-3px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes industrial-flip-in {
+  from { transform: perspective(600px) rotateX(-90deg); opacity: 0; }
+  60%  { transform: perspective(600px) rotateX(15deg); opacity: 1; }
+  80%  { transform: perspective(600px) rotateX(-5deg); }
+  to   { transform: perspective(600px) rotateX(0deg); opacity: 1; }
+}
+
+@keyframes industrial-blade-reveal {
+  from { clip-path: polygon(0 100%, 100% 100%, 100% 100%, 0 100%); }
+  50%  { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); }
+  to   { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); }
+}
+
+/* Exit / leave animations */
+
+@keyframes industrial-leave-left {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(-80px); }
+}
+
+@keyframes industrial-leave-right {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(80px); }
+}
+
+@keyframes industrial-leave-bottom {
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(60px); }
+}
+
+@keyframes industrial-leave-top {
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(-60px); }
+}
+
+@keyframes industrial-flip-out {
+  from { transform: perspective(600px) rotateX(0deg); opacity: 1; }
+  to   { transform: perspective(600px) rotateX(90deg); opacity: 0; }
+}
