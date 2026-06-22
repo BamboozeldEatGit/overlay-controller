@@ -3,12 +3,20 @@ export type OverlayPosition =
   | "center-left" | "center" | "center-right"
   | "bottom-left" | "bottom-center" | "bottom-right";
 
+export type AnimationPhase = "entering" | "entered" | "leaving";
+
+export interface OverlayAnimation {
+  enter?: number;
+  leave?: number;
+}
+
 export interface OverlayConfig {
   id: string;
   name: string;
   description: string;
   position: OverlayPosition;
   priority: number;
+  animation?: OverlayAnimation;
   import: () => Promise<any>;
 }
 
@@ -19,6 +27,7 @@ export const overlays: OverlayConfig[] = [
     description: "Lower third title overlay with name and role",
     position: "bottom-left",
     priority: 10,
+    animation: { enter: 400, leave: 300 },
     import: () => import("./LowerThird"),
   },
   {
@@ -27,6 +36,7 @@ export const overlays: OverlayConfig[] = [
     description: "Match score overlay for live events",
     position: "top-center",
     priority: 20,
+    animation: { enter: 500, leave: 350 },
     import: () => import("./ScoreBug"),
   },
   {
@@ -35,6 +45,7 @@ export const overlays: OverlayConfig[] = [
     description: "Full screen title card with background",
     position: "center",
     priority: 100,
+    animation: { enter: 600, leave: 400 },
     import: () => import("./FullScreenTitle"),
   },
 ];

@@ -1,23 +1,34 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { overlays, overlayImports } from "@/overlays/registry";
+import { overlays, overlayImports, type AnimationPhase } from "@/overlays/registry";
 
 const STORAGE_KEY = "vmix-ov-state-v2";
 
-const defaultLive = overlays.map((o) => ({
+interface OverlayState {
+  id: string;
+  enabled: boolean;
+  offsetX: number;
+  offsetY: number;
+}
+
+interface AnimOverlay extends OverlayState {
+  phase: AnimationPhase;
+}
+
+const defaultLive: OverlayState[] = overlays.map((o) => ({
   id: o.id,
   enabled: true,
   offsetX: 0,
   offsetY: 0,
 }));
 
-function readLive() {
+function readLive(): OverlayState[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return (parsed.live ?? defaultLive) as typeof defaultLive;
+      return (parsed.live ?? defaultLive) as OverlayState[];
     }
   } catch {}
   return defaultLive.map((s) => ({ ...s }));
@@ -25,7 +36,11 @@ function readLive() {
 
 export default function StreamOut() {
   const [live, setLive] = useState(readLive);
+  const [renderQueue, setRenderQueue] = useState<AnimOverlay[]>(() =>
+    readLive().filter((s) => s.enabled).map((s) => ({ ...s, phase: "entered" }))
+  );
   const bgSet = useRef(false);
+  const prevIdsRef = useRef<string[]>(renderQueue.map((s) => s.id));
 
   useEffect(() => {
     if (!bgSet.current) {
@@ -36,11 +51,10 @@ export default function StreamOut() {
   }, []);
 
   useEffect(() => {
-    setLive(readLive());
     let socket: Awaited<ReturnType<typeof import("socket.io-client")["io"]>> | null = null;
     import("socket.io-client").then(({ io }) => {
       socket = io("http://localhost:3002");
-      socket.on("state:update", (newState: { live: typeof defaultLive }) => {
+      socket.on("state:update", (newState: { live: OverlayState[] }) => {
         setLive(newState.live.map((s) => ({ ...s })));
       });
     });
@@ -51,8 +65,72 @@ export default function StreamOut() {
     Promise.all(overlays.map((o) => o.import()));
   }, []);
 
-  const enabled = live.filter((s) => s.enabled);
-  const sorted = enabled
+  useEffect(() => {
+    const curEnabled = live.filter((s) => s.enabled);
+    const curIds = curEnabled.map((s) => s.id);
+    const prevIds = prevIdsRef.current;
+    if (prevIds.length === 0 && renderQueue.length === 0) {
+      const initial = curEnabled.map((s) => ({ ...s, phase: "entered" as const }));
+      setRenderQueue(initial);
+      prevIdsRef.current = initial.map((s) => s.id);
+      return;
+    }
+    if (prevIds.length === curIds.length && prevIds.every((id, i) => id === curIds[i])) return;
+
+    const prevSet = new Set(prevIds);
+    const curSet = new Set(curIds);
+
+    const entering = curEnabled.filter((s) => !prevSet.has(s.id));
+    const leavingIds = prevIds.filter((id) => !curSet.has(id));
+
+    if (entering.length === 0 && leavingIds.length === 0) return;
+
+    setRenderQueue((prev) => {
+      let next = [...prev];
+      for (const id of leavingIds) {
+        const cfg = overlays.find((o) => o.id === id);
+        const dur = cfg?.animation?.leave ?? 0;
+        if (dur > 0) {
+          next = next.map((o) => (o.id === id ? { ...o, phase: "leaving" as const } : o));
+        } else {
+          next = next.filter((o) => o.id !== id);
+        }
+      }
+      for (const s of entering) {
+        const cfg = overlays.find((o) => o.id === s.id);
+        const dur = cfg?.animation?.enter ?? 0;
+        next = next.filter((o) => o.id !== s.id);
+        next.push({ ...s, phase: dur > 0 ? "entering" as const : "entered" as const });
+      }
+      return next;
+    });
+
+    for (const id of leavingIds) {
+      const cfg = overlays.find((o) => o.id === id);
+      const dur = cfg?.animation?.leave ?? 0;
+      if (dur > 0) {
+        setTimeout(() => {
+          setRenderQueue((prev) => prev.filter((o) => o.id !== id));
+        }, dur);
+      }
+    }
+
+    for (const s of entering) {
+      const cfg = overlays.find((o) => o.id === s.id);
+      const dur = cfg?.animation?.enter ?? 0;
+      if (dur > 0) {
+        setTimeout(() => {
+          setRenderQueue((prev) =>
+            prev.map((o) => (o.id === s.id ? { ...o, phase: "entered" as const } : o))
+          );
+        }, dur);
+      }
+    }
+
+    prevIdsRef.current = curIds;
+  }, [live]);
+
+  const sorted = renderQueue
     .map((s) => ({ state: s, config: overlays.find((o) => o.id === s.id)! }))
     .filter((x) => x.config)
     .sort((a, b) => b.config.priority - a.config.priority);
@@ -70,7 +148,7 @@ export default function StreamOut() {
             transform: `translate(${s.offsetX}px, ${s.offsetY}px)`,
           }}
         >
-          <OverlayComponent id={s.id} />
+          <OverlayComponent id={s.id} phase={s.phase} />
         </div>
       ))}
       {!hasContent && (
@@ -82,8 +160,8 @@ export default function StreamOut() {
   );
 }
 
-function OverlayComponent({ id }: { id: string }) {
-  const [Component, setComponent] = useState<React.ComponentType | null>(null);
+function OverlayComponent({ id, phase }: { id: string; phase: AnimationPhase }) {
+  const [Component, setComponent] = useState<React.ComponentType<any> | null>(null);
 
   useEffect(() => {
     const imp = overlayImports[id];
@@ -91,5 +169,5 @@ function OverlayComponent({ id }: { id: string }) {
   }, [id]);
 
   if (!Component) return null;
-  return <Component />;
+  return <Component phase={phase} />;
 }
