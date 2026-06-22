@@ -47,12 +47,12 @@ export default function GameTimer({
     return () => clearInterval(id);
   }, [useApi, fetchApi]);
 
-  const enter = phase === "entering"
-    ? { animation: "industrial-slide-from-top 0.45s cubic-bezier(0.34,1.56,0.64,1) forwards" }
-    : {};
-  const leave = phase === "leaving"
-    ? { animation: "industrial-leave-top 0.35s ease-in forwards" }
-    : {};
+  const anim: React.CSSProperties =
+    phase === "entering" || phase === "entered"
+      ? { animation: "industrial-slide-from-top 0.45s cubic-bezier(0.34,1.56,0.64,1) forwards" }
+      : phase === "leaving"
+      ? { animation: "industrial-leave-top 0.35s ease-in forwards" }
+      : {};
 
   return (
     <div
@@ -60,8 +60,7 @@ export default function GameTimer({
       style={{
         top: "clamp(16px,5.9vw,64px)",
         left: "clamp(16px,4.3vw,83px)",
-        ...enter,
-        ...leave,
+        ...anim,
       }}
     >
       <div

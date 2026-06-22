@@ -44,7 +44,7 @@ function animateValue(from: number, to: number, duration: number, onTick: (v: nu
 const boldFont = { fontFamily: "'Helvetica Neue LT Pro BdEx'", fontWeight: 700 };
 
 function animStyle(phase: AnimationPhase | undefined, enter: string, leave: string, delay: string): React.CSSProperties {
-  if (phase === "entering") return { animation: `${enter} forwards`, animationDelay: delay };
+  if (phase === "entering" || phase === "entered") return { animation: `${enter} forwards`, animationDelay: delay };
   if (phase === "leaving") return { animation: `${leave} forwards`, animationDelay: delay };
   return {};
 }
