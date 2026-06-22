@@ -185,28 +185,6 @@ function createStore() {
     emit();
   }
 
-  function triggerAction(overlayId: string, actionKey: string) {
-    const value = Date.now();
-    state = {
-      ...state,
-      previewOverlayProps: {
-        ...state.previewOverlayProps,
-        [overlayId]: {
-          ...state.previewOverlayProps[overlayId],
-          [actionKey]: value,
-        },
-      },
-      liveOverlayProps: {
-        ...state.liveOverlayProps,
-        [overlayId]: {
-          ...state.liveOverlayProps[overlayId],
-          [actionKey]: value,
-        },
-      },
-    };
-    emit();
-  }
-
   return {
     getState,
     subscribe,
@@ -215,7 +193,6 @@ function createStore() {
     setKeybind,
     transitionToLive,
     setOverlayProp,
-    triggerAction,
   };
 }
 

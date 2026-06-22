@@ -11,9 +11,6 @@ interface ScoreBugProps {
   homeScore?: number;
   awayScore?: number;
   status?: string;
-  homeScoreUp?: number;
-  awayScoreUp?: number;
-  scoresReset?: number;
 }
 
 function lerp(from: number, to: number, t: number) {
@@ -39,9 +36,6 @@ export default function ScoreBug({
   homeScore: targetHome = 3,
   awayScore: targetAway = 1,
   status = "FINAL",
-  homeScoreUp = 0,
-  awayScoreUp = 0,
-  scoresReset = 0,
 }: ScoreBugProps) {
   const [displayHome, setDisplayHome] = useState(targetHome);
   const [displayAway, setDisplayAway] = useState(targetAway);
@@ -68,31 +62,6 @@ export default function ScoreBug({
     prevAwayRef.current = targetAway;
     return () => animCleanup.current?.();
   }, [transitionKey, targetHome, targetAway]);
-
-  const homeUpRef = useRef(homeScoreUp);
-  useEffect(() => {
-    if (homeScoreUp !== 0 && homeScoreUp !== homeUpRef.current) {
-      homeUpRef.current = homeScoreUp;
-      setDisplayHome((s) => s + 1);
-    }
-  }, [homeScoreUp]);
-
-  const awayUpRef = useRef(awayScoreUp);
-  useEffect(() => {
-    if (awayScoreUp !== 0 && awayScoreUp !== awayUpRef.current) {
-      awayUpRef.current = awayScoreUp;
-      setDisplayAway((s) => s + 1);
-    }
-  }, [awayScoreUp]);
-
-  const resetRef = useRef(scoresReset);
-  useEffect(() => {
-    if (scoresReset !== 0 && scoresReset !== resetRef.current) {
-      resetRef.current = scoresReset;
-      setDisplayHome(0);
-      setDisplayAway(0);
-    }
-  }, [scoresReset]);
 
   const baseAnim = phase === "entering"
     ? { animation: "slideDownIn 0.5s ease-out forwards" }

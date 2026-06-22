@@ -12,6 +12,14 @@ export interface OverlayAnimation {
 
 export type PropType = "string" | "number" | "boolean" | "color" | "select" | "button";
 
+export interface ButtonAction {
+  type: "increment" | "set" | "cycle";
+  targets?: string[];
+  by?: number;
+  value?: any;
+  steps?: Record<string, any>[];
+}
+
 export interface PropDefinition {
   key: string;
   label: string;
@@ -21,6 +29,7 @@ export interface PropDefinition {
   min?: number;
   max?: number;
   step?: number;
+  action?: ButtonAction;
 }
 
 export interface OverlayConfig {
@@ -62,9 +71,9 @@ export const overlays: OverlayConfig[] = [
       { key: "homeScore", label: "Home Score", type: "number", default: 3, min: 0, max: 99 },
       { key: "awayScore", label: "Away Score", type: "number", default: 1, min: 0, max: 99 },
       { key: "status", label: "Status", type: "string", default: "FINAL" },
-      { key: "homeScoreUp", label: "Home +1", type: "button", default: 0 },
-      { key: "awayScoreUp", label: "Away +1", type: "button", default: 0 },
-      { key: "scoresReset", label: "Reset", type: "button", default: 0 },
+      { key: "homeScoreUp", label: "Home +1", type: "button", default: 0, action: { type: "increment", targets: ["homeScore"], by: 1 } },
+      { key: "awayScoreUp", label: "Away +1", type: "button", default: 0, action: { type: "increment", targets: ["awayScore"], by: 1 } },
+      { key: "scoresReset", label: "Reset", type: "button", default: 0, action: { type: "set", targets: ["homeScore", "awayScore"], value: 0 } },
     ],
     import: () => import("./ScoreBug"),
   },
@@ -81,7 +90,13 @@ export const overlays: OverlayConfig[] = [
       { key: "label", label: "Label", type: "string", default: "Live Presentation" },
       { key: "bgStart", label: "Bg Start", type: "color", default: "#7c3aed" },
       { key: "bgEnd", label: "Bg End", type: "color", default: "#312e81" },
-      { key: "cycleBg", label: "Cycle Bg", type: "button", default: 0 },
+      { key: "cycleBg", label: "Cycle Bg", type: "button", default: 0, action: { type: "cycle", steps: [
+        { bgStart: "#7c3aed", bgEnd: "#312e81" },
+        { bgStart: "#dc2626", bgEnd: "#7f1d1d" },
+        { bgStart: "#059669", bgEnd: "#064e3b" },
+        { bgStart: "#2563eb", bgEnd: "#1e3a5f" },
+        { bgStart: "#d97706", bgEnd: "#78350f" },
+      ] } },
     ],
     import: () => import("./FullScreenTitle"),
   },

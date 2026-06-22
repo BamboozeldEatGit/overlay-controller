@@ -48,17 +48,13 @@ function readLiveOverlayProps(): Record<string, Record<string, any>> {
 export default function StreamOut() {
   const [live, setLive] = useState(readLive);
   const [liveOverlayProps, setLiveOverlayProps] = useState(readLiveOverlayProps);
-  const [transitionKey, setTransitionKey] = useState(0);
+  const [transitionKeys, setTransitionKeys] = useState<Record<string, number>>({});
   const [renderQueue, setRenderQueue] = useState<AnimOverlay[]>(() =>
     readLive().filter((s) => s.enabled).map((s) => ({ ...s, phase: "entered" }))
   );
   const bgSet = useRef(false);
   const prevIdsRef = useRef<string[]>(renderQueue.map((s) => s.id));
-  const currentPropsRef = useRef(liveOverlayProps);
-
-  useEffect(() => {
-    currentPropsRef.current = liveOverlayProps;
-  }, [liveOverlayProps]);
+  const prevLivePropsRef = useRef(liveOverlayProps);
 
   useEffect(() => {
     if (!bgSet.current) {
@@ -77,8 +73,29 @@ export default function StreamOut() {
           setLive(newState.live.map((s: any) => ({ ...s })));
         }
         if (newState.liveOverlayProps) {
-          setLiveOverlayProps(newState.liveOverlayProps);
-          setTransitionKey((k) => k + 1);
+          const prev = prevLivePropsRef.current;
+          const next = newState.liveOverlayProps;
+          const changed: string[] = [];
+          const allIds = new Set([...Object.keys(prev), ...Object.keys(next)]);
+          for (const id of allIds) {
+            const a = prev[id] ?? {};
+            const b = next[id] ?? {};
+            if (Object.keys(a).length !== Object.keys(b).length ||
+                Object.keys(a).some((k) => a[k] !== b[k])) {
+              changed.push(id);
+            }
+          }
+          if (changed.length > 0) {
+            setTransitionKeys((ks) => {
+              const nextKs = { ...ks };
+              for (const id of changed) {
+                nextKs[id] = (ks[id] ?? 0) + 1;
+              }
+              return nextKs;
+            });
+          }
+          prevLivePropsRef.current = next;
+          setLiveOverlayProps(next);
         }
       });
     });
@@ -172,7 +189,7 @@ export default function StreamOut() {
             transform: `translate(${s.offsetX}px, ${s.offsetY}px)`,
           }}
         >
-          <OverlayComponent id={s.id} phase={s.phase} transitionKey={transitionKey} props={liveOverlayProps[s.id] ?? {}} />
+          <OverlayComponent id={s.id} phase={s.phase} transitionKey={transitionKeys[s.id] ?? 0} props={liveOverlayProps[s.id] ?? {}} />
         </div>
       ))}
       {!hasContent && (

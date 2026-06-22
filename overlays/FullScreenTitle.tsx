@@ -11,16 +11,7 @@ interface FullScreenTitleProps {
   label?: string;
   bgStart?: string;
   bgEnd?: string;
-  cycleBg?: number;
 }
-
-const cycles = [
-  { start: "#7c3aed", end: "#312e81" },
-  { start: "#dc2626", end: "#7f1d1d" },
-  { start: "#059669", end: "#064e3b" },
-  { start: "#2563eb", end: "#1e3a5f" },
-  { start: "#d97706", end: "#78350f" },
-];
 
 export default function FullScreenTitle({
   phase,
@@ -30,9 +21,7 @@ export default function FullScreenTitle({
   label = "Live Presentation",
   bgStart = "#7c3aed",
   bgEnd = "#312e81",
-  cycleBg = 0,
 }: FullScreenTitleProps) {
-  const [bgCycle, setBgCycle] = useState(0);
   const prevTK = useRef(transitionKey);
   const [fadeKey, setFadeKey] = useState(0);
 
@@ -44,16 +33,7 @@ export default function FullScreenTitle({
     prevTK.current = transitionKey;
   }, [transitionKey]);
 
-  useEffect(() => {
-    if (cycleBg !== 0) {
-      setBgCycle((p) => (p + 1) % cycles.length);
-    }
-  }, [cycleBg]);
-
-  const cycle = cycles[bgCycle];
-  const bg = phase === "entering" || phase === "leaving"
-    ? `linear-gradient(135deg, ${bgStart}, ${bgEnd})`
-    : `linear-gradient(135deg, ${cycle.start}, ${cycle.end})`;
+  const bg = `linear-gradient(135deg, ${bgStart}, ${bgEnd})`;
 
   const containerAnim = phase === "entering"
     ? { animation: "scaleIn 0.6s ease-out forwards" }

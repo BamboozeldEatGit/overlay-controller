@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import { store, type AppState } from "@/lib/store";
-import { overlays, overlayImports, type PropDefinition } from "@/overlays/registry";
+import { overlays, overlayImports, overlayMap, type PropDefinition } from "@/overlays/registry";
 
 const STORAGE_KEY = "vmix-ov-state-v2";
 
@@ -16,6 +16,40 @@ const serverSnapshot: AppState = {
   liveOverlayProps: {},
 };
 const getServerSnapshot = () => serverSnapshot;
+
+function executeAction(overlayId: string, propKey: string) {
+  const config = overlayMap[overlayId];
+  const propDef = config?.props?.find((p) => p.key === propKey);
+  if (!propDef?.action) return;
+  const action = propDef.action;
+  const previewProps = store.getState().previewOverlayProps[overlayId] ?? {};
+
+  switch (action.type) {
+    case "increment":
+      for (const target of action.targets ?? []) {
+        const current = previewProps[target] ?? 0;
+        store.setOverlayProp(overlayId, target, current + (action.by ?? 1));
+      }
+      break;
+    case "set":
+      for (const target of action.targets ?? []) {
+        store.setOverlayProp(overlayId, target, action.value);
+      }
+      break;
+    case "cycle": {
+      const steps = action.steps;
+      if (!steps?.length) break;
+      const idx = steps.findIndex((s) =>
+        Object.entries(s).every(([k, v]) => previewProps[k] === v)
+      );
+      const next = steps[(idx + 1) % steps.length];
+      for (const [k, v] of Object.entries(next)) {
+        store.setOverlayProp(overlayId, k, v);
+      }
+      break;
+    }
+  }
+}
 
 export default function Controls() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
@@ -62,7 +96,7 @@ export default function Controls() {
       } else if (action.startsWith("__action__:")) {
         const parts = action.split(":");
         if (parts.length === 3) {
-          store.triggerAction(parts[1], parts[2]);
+          executeAction(parts[1], parts[2]);
         }
       } else {
         store.togglePreview(action);
@@ -421,7 +455,7 @@ function PropInput({
       {prop.type === "button" && (
         <>
           <button
-            onClick={() => store.triggerAction(overlay.id, prop.key)}
+            onClick={() => executeAction(overlay.id, prop.key)}
             className="h-7 px-3 rounded bg-zinc-700 hover:bg-zinc-600 text-xs text-zinc-200 transition-colors"
           >
             {prop.label}
