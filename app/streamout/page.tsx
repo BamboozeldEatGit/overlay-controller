@@ -48,11 +48,17 @@ function readLiveOverlayProps(): Record<string, Record<string, any>> {
 export default function StreamOut() {
   const [live, setLive] = useState(readLive);
   const [liveOverlayProps, setLiveOverlayProps] = useState(readLiveOverlayProps);
+  const [transitionKey, setTransitionKey] = useState(0);
   const [renderQueue, setRenderQueue] = useState<AnimOverlay[]>(() =>
     readLive().filter((s) => s.enabled).map((s) => ({ ...s, phase: "entered" }))
   );
   const bgSet = useRef(false);
   const prevIdsRef = useRef<string[]>(renderQueue.map((s) => s.id));
+  const currentPropsRef = useRef(liveOverlayProps);
+
+  useEffect(() => {
+    currentPropsRef.current = liveOverlayProps;
+  }, [liveOverlayProps]);
 
   useEffect(() => {
     if (!bgSet.current) {
@@ -72,6 +78,7 @@ export default function StreamOut() {
         }
         if (newState.liveOverlayProps) {
           setLiveOverlayProps(newState.liveOverlayProps);
+          setTransitionKey((k) => k + 1);
         }
       });
     });
@@ -165,7 +172,7 @@ export default function StreamOut() {
             transform: `translate(${s.offsetX}px, ${s.offsetY}px)`,
           }}
         >
-          <OverlayComponent id={s.id} phase={s.phase} props={liveOverlayProps[s.id] ?? {}} />
+          <OverlayComponent id={s.id} phase={s.phase} transitionKey={transitionKey} props={liveOverlayProps[s.id] ?? {}} />
         </div>
       ))}
       {!hasContent && (
@@ -177,7 +184,7 @@ export default function StreamOut() {
   );
 }
 
-function OverlayComponent({ id, phase, props }: { id: string; phase: AnimationPhase; props: Record<string, any> }) {
+function OverlayComponent({ id, phase, transitionKey, props }: { id: string; phase: AnimationPhase; transitionKey: number; props: Record<string, any> }) {
   const [Component, setComponent] = useState<React.ComponentType<any> | null>(null);
 
   useEffect(() => {
@@ -186,5 +193,5 @@ function OverlayComponent({ id, phase, props }: { id: string; phase: AnimationPh
   }, [id]);
 
   if (!Component) return null;
-  return <Component phase={phase} {...props} />;
+  return <Component phase={phase} transitionKey={transitionKey} {...props} />;
 }
