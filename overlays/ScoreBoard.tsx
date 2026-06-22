@@ -43,12 +43,6 @@ function animateValue(from: number, to: number, duration: number, onTick: (v: nu
 
 const boldFont = { fontFamily: "'Helvetica Neue LT Pro BdEx'", fontWeight: 700 };
 
-function animStyle(phase: AnimationPhase | undefined, enter: string, leave: string, delay: string): React.CSSProperties {
-  if (phase === "entering" || phase === "entered") return { animation: `${enter} forwards`, animationDelay: delay };
-  if (phase === "leaving") return { animation: `${leave} forwards`, animationDelay: delay };
-  return {};
-}
-
 export default function ScoreBoard({
   phase,
   transitionKey = 0,
@@ -74,7 +68,6 @@ export default function ScoreBoard({
   const quarter = apiData ? `Q${apiData.quarter}` : (propQuarter ?? "Q1");
   const gameClock = apiData ? apiData.clockFormatted.slice(0, 5) : (propGameClock ?? "12:00");
 
-  const pollRef = useRef<number | null>(null);
   const fetchApi = useCallback(async () => {
     try {
       const res = await fetch(apiUrl);
@@ -92,8 +85,8 @@ export default function ScoreBoard({
   useEffect(() => {
     if (!useApi) return;
     fetchApi();
-    pollRef.current = window.setInterval(fetchApi, 1000);
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+    const id = window.setInterval(fetchApi, 1000);
+    return () => { if (id) clearInterval(id); };
   }, [useApi, fetchApi]);
 
   const [displayHome, setDisplayHome] = useState(targetHome);
@@ -124,89 +117,66 @@ export default function ScoreBoard({
     return () => animCleanup.current?.();
   }, [effectiveTK, targetHome, targetAway]);
 
-  const scoreAnim = effectiveTK > 0
-    ? { animation: "industrial-flip-in 0.4s cubic-bezier(0.34,1.56,0.64,1) forwards" }
-    : {};
-
   return (
     <div className="absolute inset-0" style={{ background: "transparent" }}>
-      {/* Scoreboard (bottom-center) */}
       <div
         className="absolute"
         style={{
           bottom: "clamp(40px,6.9vw,100px)",
           left: "50%",
           transform: "translateX(-50%)",
-          ...animStyle(phase, "industrial-slide-from-bottom 0.5s cubic-bezier(0.34,1.56,0.64,1)", "industrial-leave-bottom 0.35s ease-in", "0ms"),
         }}
       >
         <div className="flex flex-col items-start">
-          {/* Teams row */}
           <div className="flex">
-            {/* Home team panel — name left, score right */}
             <div
               className="flex items-center"
               style={{
                 height: "clamp(56px,8.3vw,90px)",
                 width: "clamp(140px,20.8vw,250px)",
                 background: homeColor,
-                ...animStyle(phase, "industrial-slide-from-left 0.55s cubic-bezier(0.34,1.56,0.64,1)", "industrial-leave-left 0.4s ease-in", "0ms"),
               }}
             >
-              <div
-                className="flex items-center h-full shrink-0"
-                style={{ paddingLeft: "clamp(6px,0.9vw,10px)" }}
-              >
+              <div className="flex items-center justify-center h-full flex-1">
                 <span className="text-white leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont, color: "#fff" }}>
                   {homeTeam}
                 </span>
               </div>
               <div
-                className="flex items-center justify-center shrink-0 bg-white ml-auto"
+                className="flex items-center justify-center shrink-0 bg-white"
                 style={{ width: "clamp(56px,8.3vw,90px)", height: "clamp(56px,8.3vw,90px)" }}
               >
-                <span className="text-black leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont, ...scoreAnim }}>
+                <span className="text-black leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont }}>
                   {displayHome}
                 </span>
               </div>
             </div>
 
-            {/* Away team panel — name left, score right */}
             <div
               className="flex items-center"
               style={{
                 height: "clamp(56px,8.3vw,90px)",
                 width: "clamp(140px,20.8vw,250px)",
                 background: awayColor,
-                ...animStyle(phase, "industrial-slide-from-right 0.55s cubic-bezier(0.34,1.56,0.64,1)", "industrial-leave-right 0.4s ease-in", "60ms"),
               }}
             >
-              <div
-                className="flex items-center h-full shrink-0"
-                style={{ paddingLeft: "clamp(6px,0.9vw,10px)" }}
-              >
+              <div className="flex items-center justify-center h-full flex-1">
                 <span className="text-white leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont, color: "#fff" }}>
                   {awayTeam}
                 </span>
               </div>
               <div
-                className="flex items-center justify-center shrink-0 bg-white ml-auto"
+                className="flex items-center justify-center shrink-0 bg-white"
                 style={{ width: "clamp(56px,8.3vw,90px)", height: "clamp(56px,8.3vw,90px)" }}
               >
-                <span className="text-black leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont, ...scoreAnim }}>
+                <span className="text-black leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont }}>
                   {displayAway}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Quarter / game clock bar */}
-          <div
-            className="inline-flex items-center"
-            style={{
-              ...animStyle(phase, "industrial-slide-from-bottom 0.5s cubic-bezier(0.34,1.56,0.64,1)", "industrial-leave-bottom 0.35s ease-in", "120ms"),
-            }}
-          >
+          <div className="inline-flex items-center">
             <div
               className="flex items-center justify-center shrink-0"
               style={{ width: "clamp(28px,4.2vw,45px)", height: "clamp(28px,4.2vw,45px)", background: "#000" }}

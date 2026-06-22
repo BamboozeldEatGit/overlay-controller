@@ -35,36 +35,16 @@ export default function FullScreenTitle({
 
   const bg = `linear-gradient(135deg, ${bgStart}, ${bgEnd})`;
 
-  const containerAnim = phase === "entering"
-    ? { animation: "scaleIn 0.6s ease-out forwards" }
-    : phase === "leaving"
-    ? { animation: "scaleOut 0.4s ease-in forwards" }
-    : {};
-
-  const contentAnim = phase === "entering"
-    ? { animation: "fadeInUp 0.6s ease-out 0.15s both" }
-    : {};
-
-  const textTransition = fadeKey > 0 && phase === "entered"
-    ? { animation: "fadeInUp 0.35s ease-out forwards" }
-    : {};
-
   return (
     <div
       className="w-full h-full flex items-center justify-center"
-      style={{ ...containerAnim, background: bg }}
+      style={{ background: bg }}
     >
-      <div className="text-center text-white" style={contentAnim}>
-        <div className="text-sm tracking-widest uppercase opacity-60 mb-2" key={`l-${fadeKey}`} style={textTransition}>
-          {label}
-        </div>
-        <div className="text-4xl font-black" key={`t-${fadeKey}`} style={textTransition}>
-          {title}
-        </div>
+      <div className="text-center text-white">
+        <div className="text-sm tracking-widest uppercase opacity-60 mb-2">{label}</div>
+        <div className="text-4xl font-black">{title}</div>
         <div className="mt-2 h-1 w-24 mx-auto bg-white/40 rounded" />
-        <div className="text-lg mt-3 opacity-80" key={`s-${fadeKey}`} style={textTransition}>
-          {subtitle}
-        </div>
+        <div className="text-lg mt-3 opacity-80">{subtitle}</div>
       </div>
     </div>
   );

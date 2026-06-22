@@ -10,6 +10,7 @@ interface GameTimerProps {
   startTime?: string;
   useApi?: boolean;
   apiUrl?: string;
+  showReplay?: boolean;
 }
 
 const heavyFont = { fontFamily: "'Helvetica Neue LT Pro HvEx'", fontWeight: 700 };
@@ -20,6 +21,7 @@ export default function GameTimer({
   startTime: propStartTime,
   useApi = true,
   apiUrl = "http://localhost:8080/api/game",
+  showReplay = false,
 }: GameTimerProps) {
   const [apiData, setApiData] = useState<any>(null);
   const prevApiRef = useRef<string>("");
@@ -47,12 +49,7 @@ export default function GameTimer({
     return () => clearInterval(id);
   }, [useApi, fetchApi]);
 
-  const anim: React.CSSProperties =
-    phase === "entering" || phase === "entered"
-      ? { animation: "industrial-slide-from-top 0.45s cubic-bezier(0.34,1.56,0.64,1) forwards" }
-      : phase === "leaving"
-      ? { animation: "industrial-leave-top 0.35s ease-in forwards" }
-      : {};
+  const timerH = "clamp(28px,4.2vw,45px)";
 
   return (
     <div
@@ -60,25 +57,41 @@ export default function GameTimer({
       style={{
         top: "clamp(16px,5.9vw,64px)",
         left: "clamp(16px,4.3vw,83px)",
-        ...anim,
       }}
     >
       <div
         className="flex items-center justify-center shrink-0"
-        style={{ width: "clamp(28px,4.2vw,45px)", height: "clamp(28px,4.2vw,45px)", background: "#000" }}
+        style={{ width: timerH, height: timerH, background: "#000" }}
       >
         <img src="/1v1%20logo%203.png" alt="1v1" style={{ width: "clamp(18px,2.9vw,32px)", height: "auto", display: "block" }} />
       </div>
       <div
-        className="flex items-center gap-[clamp(3px,0.4vw,5px)] whitespace-nowrap"
+        className="flex items-center gap-[clamp(2px,0.3vw,5px)] whitespace-nowrap"
         style={{
-          height: "clamp(28px,4.2vw,45px)",
+          height: timerH,
           padding: "0 clamp(4px,0.5vw,8px)",
           background: "#fff",
         }}
       >
         <span style={{ fontSize: "clamp(8px,1.1vw,12px)", letterSpacing: "0.02em", color: "#767676", ...heavyFont }}>{quarter}</span>
         <span style={{ fontSize: "clamp(8px,1.1vw,12px)", letterSpacing: "0.02em", color: "#000", ...heavyFont }}>{clock}</span>
+      </div>
+
+      <div
+        className="flex items-center justify-center shrink-0 overflow-hidden"
+        style={{
+          marginLeft: showReplay ? "clamp(3px,0.4vw,6px)" : "0px",
+          height: timerH,
+          background: "#FF0505",
+          padding: "0 5px",
+          maxWidth: showReplay ? "clamp(70px,10.6vw,111px)" : "0px",
+          opacity: showReplay ? 1 : 0,
+          transition: "max-width 0.4s cubic-bezier(0.4,0,0.2,1), opacity 0.3s ease-out, margin-left 0.4s cubic-bezier(0.4,0,0.2,1)",
+        }}
+      >
+        <span className="text-white leading-none whitespace-nowrap" style={{ fontSize: "clamp(14px,2.2vw,20px)", ...heavyFont }}>
+          REPLAY
+        </span>
       </div>
     </div>
   );

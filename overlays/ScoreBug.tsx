@@ -63,14 +63,8 @@ export default function ScoreBug({
     return () => animCleanup.current?.();
   }, [transitionKey, targetHome, targetAway]);
 
-  const baseAnim = phase === "entering"
-    ? { animation: "slideDownIn 0.5s ease-out forwards" }
-    : phase === "leaving"
-    ? { animation: "fadeOut 0.35s ease-in forwards" }
-    : {};
-
   return (
-    <div className="w-full h-full flex items-start justify-center p-4" style={baseAnim}>
+    <div className="w-full h-full flex items-start justify-center p-4">
       <div className="flex items-center gap-3 bg-black/70 text-white px-5 py-2 rounded-full shadow-lg">
         <span className="font-bold text-right w-16">{homeTeam}</span>
         <span className="text-2xl font-black tabular-nums">{displayHome}</span>

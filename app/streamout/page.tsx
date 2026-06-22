@@ -45,6 +45,50 @@ function readLiveOverlayProps(): Record<string, Record<string, any>> {
   return {};
 }
 
+function OverlayAnim({ phase, offsetX, offsetY, zIndex, children }: {
+  phase: AnimationPhase;
+  offsetX: number;
+  offsetY: number;
+  zIndex: number;
+  children: React.ReactNode;
+}) {
+  const [revealed, setRevealed] = useState(phase !== "entering");
+
+  useEffect(() => {
+    if (phase === "entering" && !revealed) {
+      const raf = requestAnimationFrame(() => setRevealed(true));
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [phase, revealed]);
+
+  const isLeaving = phase === "leaving";
+  const show = !isLeaving && revealed;
+
+  return (
+    <div
+      className="absolute inset-0"
+      style={{
+        zIndex,
+        transform: `translate(${offsetX}px, ${offsetY}px)`,
+      }}
+    >
+      <div
+        className="absolute inset-0"
+        style={{
+          opacity: isLeaving ? 0 : show ? 1 : 0,
+          filter: isLeaving ? "blur(8px)" : show ? "blur(0px)" : "blur(12px)",
+          transform: isLeaving ? "translateY(30px)" : "translateY(0)",
+          transition: isLeaving
+            ? "opacity 0.35s ease-in, filter 0.35s ease-in, transform 0.35s ease-in"
+            : "opacity 1.2s cubic-bezier(0.4, 0, 0.2, 1), filter 1.2s cubic-bezier(0.4, 0, 0.2, 1)",
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export default function StreamOut() {
   const [live, setLive] = useState(readLive);
   const [liveOverlayProps, setLiveOverlayProps] = useState(readLiveOverlayProps);
@@ -181,16 +225,15 @@ export default function StreamOut() {
   return (
     <div className="w-screen h-screen relative overflow-hidden" style={{ background: "transparent" }}>
       {sorted.map(({ state: s, config }) => (
-        <div
+        <OverlayAnim
           key={s.id}
-          className="absolute inset-0"
-          style={{
-            zIndex: config.priority,
-            transform: `translate(${s.offsetX}px, ${s.offsetY}px)`,
-          }}
+          phase={s.phase}
+          offsetX={s.offsetX}
+          offsetY={s.offsetY}
+          zIndex={config.priority}
         >
           <OverlayComponent id={s.id} phase={s.phase} transitionKey={transitionKeys[s.id] ?? 0} props={liveOverlayProps[s.id] ?? {}} />
-        </div>
+        </OverlayAnim>
       ))}
       {!hasContent && (
         <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] text-white/20">

@@ -50,7 +50,7 @@ export const overlays: OverlayConfig[] = [
     description: "Lower third title overlay with name and role",
     position: "bottom-left",
     priority: 10,
-    animation: { enter: 400, leave: 300 },
+    animation: { enter: 1200, leave: 300 },
     props: [
       { key: "label", label: "Label", type: "string", default: "SPEAKER" },
       { key: "name", label: "Name", type: "string", default: "John Doe" },
@@ -64,7 +64,7 @@ export const overlays: OverlayConfig[] = [
     description: "Match score overlay for live events",
     position: "top-center",
     priority: 20,
-    animation: { enter: 500, leave: 350 },
+    animation: { enter: 1200, leave: 350 },
     props: [
       { key: "homeTeam", label: "Home Team", type: "string", default: "HOME" },
       { key: "awayTeam", label: "Away Team", type: "string", default: "AWAY" },
@@ -83,12 +83,13 @@ export const overlays: OverlayConfig[] = [
     description: "Game quarter and clock timer widget for top-left",
     position: "top-left",
     priority: 60,
-    animation: { enter: 450, leave: 350 },
+    animation: { enter: 1200, leave: 350 },
     props: [
       { key: "startQuarter", label: "Quarter", type: "string", default: "Start" },
       { key: "startTime", label: "Time", type: "string", default: "9:34" },
       { key: "useApi", label: "Live API", type: "boolean", default: true },
       { key: "apiUrl", label: "API URL", type: "string", default: "http://localhost:8080/api/game" },
+      { key: "showReplay", label: "Show Replay", type: "boolean", default: false },
     ],
     import: () => import("./GameTimer"),
   },
@@ -98,7 +99,7 @@ export const overlays: OverlayConfig[] = [
     description: "Scoreboard overlay with team names, scores, and game clock",
     position: "center",
     priority: 50,
-    animation: { enter: 500, leave: 350 },
+    animation: { enter: 1200, leave: 350 },
     props: [
       { key: "homeTeam", label: "Home Team", type: "string", default: "NYC" },
       { key: "awayTeam", label: "Away Team", type: "string", default: "SAN" },
@@ -122,7 +123,7 @@ export const overlays: OverlayConfig[] = [
     description: "Full screen title card with background",
     position: "center",
     priority: 100,
-    animation: { enter: 600, leave: 400 },
+    animation: { enter: 1200, leave: 400 },
     props: [
       { key: "title", label: "Title", type: "string", default: "Welcome" },
       { key: "subtitle", label: "Subtitle", type: "string", default: "to the show" },
