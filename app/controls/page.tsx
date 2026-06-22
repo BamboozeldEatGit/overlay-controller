@@ -1,0 +1,315 @@
+"use client";
+
+import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from "react";
+import { store, type AppState } from "@/lib/store";
+import { overlays, overlayImports } from "@/overlays/registry";
+
+const STORAGE_KEY = "vmix-ov-state-v2";
+
+const subscribe = (cb: () => void) => store.subscribe(cb);
+const getSnapshot = () => store.getState();
+const serverSnapshot: AppState = {
+  preview: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
+  live: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
+  keybinds: {},
+};
+const getServerSnapshot = () => serverSnapshot;
+
+export default function Controls() {
+  const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const [status, setStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
+
+  useEffect(() => {
+    async function connect() {
+      try {
+        const res = await fetch("/api/vmix");
+        if (!res.ok) throw new Error("Not OK");
+        const text = await res.text();
+        setStatus(text.includes("<vmix") ? "connected" : "disconnected");
+      } catch {
+        setStatus("disconnected");
+      }
+    }
+    connect();
+    const interval = setInterval(connect, 10000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    function onStorage(e: StorageEvent) {
+      if (e.key !== STORAGE_KEY) return;
+      const raw = e.newValue;
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw) as AppState;
+        store.subscribe(() => {})(); // force store to stay fresh
+        // Force re-render by notifying store listeners
+      } catch {}
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const action = state.keybinds[e.key];
+      if (!action) return;
+      if (action === "__transition__") {
+        store.transitionToLive();
+      } else {
+        store.togglePreview(action);
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [state.keybinds]);
+
+  return (
+    <div className="flex flex-col h-full bg-zinc-950 text-zinc-100">
+      <header className="flex items-center justify-between px-4 h-12 border-b border-zinc-800 bg-zinc-900 shrink-0">
+        <div className="flex items-center gap-4">
+          <div
+            className={`w-2.5 h-2.5 rounded-full ${
+              status === "connected"
+                ? "bg-green-500"
+                : status === "connecting"
+                ? "bg-yellow-500"
+                : "bg-red-500"
+            }`}
+          />
+          <a href="/" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Dashboard</a>
+          <span className="text-sm text-zinc-100">Controls</span>
+          <a href="/streamout" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Stream Output &rarr;</a>
+        </div>
+      </header>
+
+      <div className="flex-1 flex flex-col p-4 gap-4 min-h-0">
+        <div className="flex gap-4 flex-1 min-h-0">
+          <PreviewPane label="PREVIEW" overlays={state.preview} />
+          <div className="flex flex-col items-center gap-2">
+            <button
+              onClick={() => store.transitionToLive()}
+              className="px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm transition-colors whitespace-nowrap"
+            >
+              ▶ TRANSITION
+            </button>
+            <TransitionKeybind state={state} />
+          </div>
+          <PreviewPane label="LIVE" overlays={state.live} />
+        </div>
+
+        <OverlayList state={state} />
+      </div>
+    </div>
+  );
+}
+
+function PreviewPane({ label, overlays: overlayStates }: { label: string; overlays: AppState["preview"] }) {
+  const loaded = useRef(false);
+  const [, force] = useState(0);
+
+  useEffect(() => {
+    Promise.all(overlays.map((o) => o.import())).then(() => {
+      loaded.current = true;
+      force((n) => n + 1);
+    });
+  }, []);
+
+  const enabled = overlayStates.filter((s) => s.enabled);
+  const sorted = enabled
+    .map((s) => ({ state: s, config: overlays.find((o) => o.id === s.id)! }))
+    .filter((x) => x.config)
+    .sort((a, b) => b.config.priority - a.config.priority);
+
+  return (
+    <div className="flex-1 flex flex-col min-w-0">
+      <div className="text-[10px] tracking-widest text-zinc-500 mb-1.5 px-0.5">{label}</div>
+      <div className="relative w-full flex-1 bg-zinc-900 rounded-lg overflow-hidden" style={{ aspectRatio: "16/9" }}>
+        {loaded.current &&
+          sorted.map(({ state: s, config }) => (
+            <OverlayLayer key={s.id} config={config} offsetX={s.offsetX} offsetY={s.offsetY} />
+          ))}
+      </div>
+    </div>
+  );
+}
+
+function OverlayLayer({
+  config,
+  offsetX,
+  offsetY,
+}: {
+  config: (typeof overlays)[number];
+  offsetX: number;
+  offsetY: number;
+}) {
+  const [Component, setComponent] = useState<React.ComponentType | null>(null);
+
+  useEffect(() => {
+    config.import().then((mod) => setComponent(() => mod.default));
+  }, [config]);
+
+  return (
+    <div
+      className="absolute inset-0"
+      style={{ zIndex: config.priority, transform: `translate(${offsetX}px, ${offsetY}px)` }}
+    >
+      {Component && <Component />}
+    </div>
+  );
+}
+
+function OverlayList({ state }: { state: AppState }) {
+  return (
+    <div className="shrink-0">
+      <div className="text-xs text-zinc-500 mb-2">Overlay Controls</div>
+      <div className="grid grid-cols-1 gap-2">
+        {overlays.map((overlay) => {
+          const previewState = state.preview.find((s) => s.id === overlay.id)!;
+          const liveState = state.live.find((s) => s.id === overlay.id)!;
+          const bindKey = Object.entries(state.keybinds).find(([, v]) => v === overlay.id)?.[0] ?? null;
+          return (
+            <OverlayRow
+              key={overlay.id}
+              overlay={overlay}
+              previewState={previewState}
+              liveState={liveState}
+              bindKey={bindKey}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function OverlayRow({
+  overlay,
+  previewState,
+  liveState,
+  bindKey,
+}: {
+  overlay: (typeof overlays)[number];
+  previewState: AppState["preview"][number];
+  liveState: AppState["live"][number];
+  bindKey: string | null;
+}) {
+  const [capturing, setCapturing] = useState(false);
+
+  const handleKeyCapture = useCallback(
+    (e: React.KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (capturing) {
+        store.setKeybind(e.key, overlay.id);
+        setCapturing(false);
+      }
+    },
+    [capturing, overlay.id]
+  );
+
+  return (
+    <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800">
+      <button
+        onClick={() => store.togglePreview(overlay.id)}
+        className={`w-8 h-5 rounded-full transition-colors relative ${
+          previewState.enabled ? "bg-emerald-600" : "bg-zinc-700"
+        }`}
+      >
+        <div
+          className={`w-3.5 h-3.5 rounded-full bg-white absolute top-0.5 transition-transform ${
+            previewState.enabled ? "translate-x-4" : "translate-x-0.5"
+          }`}
+        />
+      </button>
+
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-medium truncate">{overlay.name}</div>
+        <div className="text-[10px] text-zinc-500">
+          {overlay.position} &middot; P{overlay.priority}
+          {liveState.enabled && !previewState.enabled && (
+            <span className="text-amber-500 ml-2">(live)</span>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <span className="text-[10px] text-zinc-600">X</span>
+        <input
+          type="number"
+          value={previewState.offsetX}
+          onChange={(e) => store.setPreviewOffset(overlay.id, Number(e.target.value), previewState.offsetY)}
+          className="w-14 h-7 bg-zinc-800 rounded text-xs text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+        />
+        <span className="text-[10px] text-zinc-600">Y</span>
+        <input
+          type="number"
+          value={previewState.offsetY}
+          onChange={(e) => store.setPreviewOffset(overlay.id, previewState.offsetX, Number(e.target.value))}
+          className="w-14 h-7 bg-zinc-800 rounded text-xs text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+        />
+      </div>
+
+      <div className="flex items-center gap-1">
+        <input
+          readOnly
+          value={capturing ? "..." : bindKey ?? ""}
+          placeholder="key"
+          onFocus={() => setCapturing(true)}
+          onBlur={() => setTimeout(() => setCapturing(false), 200)}
+          onKeyDown={handleKeyCapture}
+          className="w-10 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 uppercase cursor-pointer"
+        />
+        {bindKey && (
+          <button
+            onClick={() => store.setKeybind(bindKey, null)}
+            className="text-zinc-600 hover:text-zinc-400 text-xs"
+          >
+            &times;
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TransitionKeybind({ state }: { state: AppState }) {
+  const [capturing, setCapturing] = useState(false);
+  const bindKey = Object.entries(state.keybinds).find(([, v]) => v === "__transition__")?.[0] ?? null;
+
+  const handleKeyCapture = useCallback(
+    (e: React.KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (capturing) {
+        store.setKeybind(e.key, "__transition__");
+        setCapturing(false);
+      }
+    },
+    [capturing]
+  );
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="text-[10px] text-zinc-500">Key:</span>
+      <input
+        readOnly
+        value={capturing ? "..." : bindKey ?? ""}
+        placeholder="–"
+        onFocus={() => setCapturing(true)}
+        onBlur={() => setTimeout(() => setCapturing(false), 200)}
+        onKeyDown={handleKeyCapture}
+        className="w-10 h-6 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 uppercase cursor-pointer"
+      />
+      {bindKey && (
+        <button
+          onClick={() => store.setKeybind(bindKey, null)}
+          className="text-zinc-600 hover:text-zinc-400 text-xs"
+        >
+          &times;
+        </button>
+      )}
+    </div>
+  );
+}

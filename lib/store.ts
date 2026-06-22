@@ -1,0 +1,148 @@
+import { overlays } from "@/overlays/registry";
+
+export interface OverlayState {
+  id: string;
+  enabled: boolean;
+  offsetX: number;
+  offsetY: number;
+}
+
+export interface KeybindMap {
+  [key: string]: string;
+}
+
+export interface AppState {
+  preview: OverlayState[];
+  live: OverlayState[];
+  keybinds: KeybindMap;
+}
+
+const STORAGE_KEY = "vmix-ov-state-v2";
+
+const defaultState: AppState = {
+  preview: overlays.map((o) => ({
+    id: o.id,
+    enabled: true,
+    offsetX: 0,
+    offsetY: 0,
+  })),
+  live: overlays.map((o) => ({
+    id: o.id,
+    enabled: true,
+    offsetX: 0,
+    offsetY: 0,
+  })),
+  keybinds: {},
+};
+
+function createStore() {
+  let state: AppState;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as AppState;
+      const ids = overlays.map((o) => o.id);
+      state = {
+        preview: ids.map((id) => {
+          const found = parsed.preview?.find((s) => s.id === id);
+          return found ?? { id, enabled: false, offsetX: 0, offsetY: 0 };
+        }),
+        live: ids.map((id) => {
+          const found = parsed.live?.find((s) => s.id === id);
+          return found ?? { id, enabled: false, offsetX: 0, offsetY: 0 };
+        }),
+        keybinds: parsed.keybinds ?? {},
+      };
+    } else {
+      state = JSON.parse(JSON.stringify(defaultState));
+    }
+  } catch {
+    state = JSON.parse(JSON.stringify(defaultState));
+  }
+
+  const listeners = new Set<() => void>();
+
+  function save() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  function emit() {
+    save();
+    listeners.forEach((fn) => fn());
+    emitSocket(state);
+  }
+
+  let socketEmitter: ((s: AppState) => void) | null = null;
+
+  if (typeof window !== "undefined") {
+    import("socket.io-client").then(({ io }) => {
+      const s = io("http://localhost:3002");
+      socketEmitter = (st: AppState) => s.emit("state:update", st);
+    });
+  }
+
+  function emitSocket(st: AppState) {
+    socketEmitter?.(st);
+  }
+
+  function getState() {
+    return state;
+  }
+
+  function subscribe(fn: () => void) {
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
+  }
+
+  function togglePreview(id: string) {
+    const s = state.preview.find((o) => o.id === id);
+    if (!s) return;
+    state = {
+      ...state,
+      preview: state.preview.map((o) =>
+        o.id === id ? { ...o, enabled: !o.enabled } : o
+      ),
+    };
+    emit();
+  }
+
+  function setPreviewOffset(id: string, offsetX: number, offsetY: number) {
+    state = {
+      ...state,
+      preview: state.preview.map((o) =>
+        o.id === id ? { ...o, offsetX, offsetY } : o
+      ),
+    };
+    emit();
+  }
+
+  function setKeybind(key: string, overlayId: string | null) {
+    const next = { ...state.keybinds };
+    if (overlayId) {
+      next[key] = overlayId;
+    } else {
+      delete next[key];
+    }
+    state = { ...state, keybinds: next };
+    emit();
+  }
+
+  function transitionToLive() {
+    state = {
+      ...state,
+      live: state.preview.map((o) => ({ ...o })),
+    };
+    emit();
+  }
+
+  return {
+    getState,
+    subscribe,
+    togglePreview,
+    setPreviewOffset,
+    setKeybind,
+    transitionToLive,
+  };
+}
+
+export const store = createStore();
