@@ -18,6 +18,7 @@ export interface InputOverlayEntry {
 
 export interface InputOverlayConfig {
   overlays: Record<string, InputOverlayEntry>;
+  autoApply?: boolean;
 }
 
 export interface AppState {
@@ -211,19 +212,24 @@ function createStore() {
   function applyInputOverlayConfig(inputKey: string) {
     const config = state.inputOverlayConfigs?.[inputKey];
     if (!config) return;
+    // Reset all overlays to defaults (disabled with default props) so stale
+    // properties from a previous input don't leak through.
+    const d = buildDefaultOverlayProps();
+    const defaultProps = JSON.parse(JSON.stringify(d));
     const nextPreview = state.preview.map((s) => {
       const entry = config.overlays[s.id];
       if (entry) return { ...s, enabled: entry.enabled };
-      return s;
+      return { ...s, enabled: false };
     });
-    const nextProps: Record<string, Record<string, any>> = {};
+    // Build props: start fresh from defaults, then apply config entries on top
+    const nextProps: Record<string, Record<string, any>> = { ...defaultProps };
     for (const [overlayId, entry] of Object.entries(config.overlays)) {
-      nextProps[overlayId] = { ...(state.previewOverlayProps[overlayId] ?? {}), ...entry.props };
+      nextProps[overlayId] = { ...nextProps[overlayId], ...entry.props };
     }
     state = {
       ...state,
       preview: nextPreview,
-      previewOverlayProps: { ...state.previewOverlayProps, ...nextProps },
+      previewOverlayProps: nextProps,
     };
     transitionToLive();
   }

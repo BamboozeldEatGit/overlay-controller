@@ -19,7 +19,7 @@ export function useVmixAutoApply() {
           prevActiveRef.current = active;
           const configs = store.getState().inputOverlayConfigs;
           const config = configs[active];
-          if (config) {
+          if (config && config.autoApply !== false) {
             store.applyInputOverlayConfig(active);
           }
         }

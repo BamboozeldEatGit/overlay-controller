@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useSyncExternalStore } from "react";
 import { overlays, overlayImports, type AnimationPhase } from "@/overlays/registry";
 import { useVmixAutoApply } from "@/lib/useVmixAutoApply";
+import { store, type AppState } from "@/lib/store";
 
 const STORAGE_KEY = "vmix-ov-state-v2";
 
@@ -17,34 +18,17 @@ interface AnimOverlay extends OverlayState {
   phase: AnimationPhase;
 }
 
-const defaultLive: OverlayState[] = overlays.map((o) => ({
-  id: o.id,
-  enabled: true,
-  offsetX: 0,
-  offsetY: 0,
-}));
-
-function readLive(): OverlayState[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return (parsed.live ?? defaultLive) as OverlayState[];
-    }
-  } catch {}
-  return defaultLive.map((s) => ({ ...s }));
-}
-
-function readLiveOverlayProps(): Record<string, Record<string, any>> {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return parsed.liveOverlayProps ?? {};
-    }
-  } catch {}
-  return {};
-}
+const subscribe = (cb: () => void) => store.subscribe(cb);
+const getSnapshot = () => store.getState();
+const serverSnapshot: AppState = {
+  preview: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
+  live: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
+  keybinds: {},
+  previewOverlayProps: {},
+  liveOverlayProps: {},
+  inputOverlayConfigs: {},
+};
+const getServerSnapshot = () => serverSnapshot;
 
 function OverlayAnim({ phase, offsetX, offsetY, zIndex, children }: {
   phase: AnimationPhase;
@@ -92,11 +76,14 @@ function OverlayAnim({ phase, offsetX, offsetY, zIndex, children }: {
 
 export default function StreamOut() {
   useVmixAutoApply();
-  const [live, setLive] = useState(readLive);
-  const [liveOverlayProps, setLiveOverlayProps] = useState(readLiveOverlayProps);
+  const storeState = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const [live, setLive] = useState<OverlayState[]>(() => {
+    return storeState.live.map((s) => ({ id: s.id, enabled: s.enabled, offsetX: s.offsetX, offsetY: s.offsetY }));
+  });
+  const [liveOverlayProps, setLiveOverlayProps] = useState<Record<string, Record<string, any>>>(storeState.liveOverlayProps);
   const [transitionKeys, setTransitionKeys] = useState<Record<string, number>>({});
   const [renderQueue, setRenderQueue] = useState<AnimOverlay[]>(() =>
-    readLive().filter((s) => s.enabled).map((s) => ({ ...s, phase: "entered" }))
+    storeState.live.filter((s) => s.enabled).map((s) => ({ id: s.id, enabled: s.enabled, offsetX: s.offsetX, offsetY: s.offsetY, phase: "entered" }))
   );
   const bgSet = useRef(false);
   const prevIdsRef = useRef<string[]>(renderQueue.map((s) => s.id));
@@ -110,6 +97,13 @@ export default function StreamOut() {
     }
   }, []);
 
+  // Sync from store subscription (catches local auto-apply changes)
+  useEffect(() => {
+    setLive(storeState.live.map((s) => ({ id: s.id, enabled: s.enabled, offsetX: s.offsetX, offsetY: s.offsetY })));
+    setLiveOverlayProps(storeState.liveOverlayProps);
+  }, [storeState.live, storeState.liveOverlayProps]);
+
+  // Also listen for remote socket updates (from other browser tabs/pages)
   useEffect(() => {
     let socket: Awaited<ReturnType<typeof import("socket.io-client")["io"]>> | null = null;
     import("socket.io-client").then(({ io }) => {
@@ -147,6 +141,33 @@ export default function StreamOut() {
     });
     return () => { socket?.disconnect(); };
   }, []);
+
+  // Also track prop changes from store subscription for transition keys
+  useEffect(() => {
+    const prev = prevLivePropsRef.current;
+    const next = storeState.liveOverlayProps;
+    if (prev === next) return;
+    const changed: string[] = [];
+    const allIds = new Set([...Object.keys(prev), ...Object.keys(next)]);
+    for (const id of allIds) {
+      const a = prev[id] ?? {};
+      const b = next[id] ?? {};
+      if (Object.keys(a).length !== Object.keys(b).length ||
+          Object.keys(a).some((k) => a[k] !== b[k])) {
+        changed.push(id);
+      }
+    }
+    if (changed.length > 0) {
+      setTransitionKeys((ks) => {
+        const nextKs = { ...ks };
+        for (const id of changed) {
+          nextKs[id] = (ks[id] ?? 0) + 1;
+        }
+        return nextKs;
+      });
+    }
+    prevLivePropsRef.current = next;
+  }, [storeState.liveOverlayProps]);
 
   useEffect(() => {
     Promise.all(overlays.map((o) => o.import()));

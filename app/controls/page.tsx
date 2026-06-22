@@ -134,7 +134,7 @@ export default function Controls() {
       </header>
 
       <div className="flex-1 flex flex-col p-4 gap-4 min-h-0">
-        <div className="flex gap-4 flex-1 min-h-0">
+        <div className="flex gap-4 flex-shrink-0 min-h-0">
           <PreviewPane label="PREVIEW" overlays={state.preview} />
           <div className="flex flex-col items-center gap-2">
             <button
@@ -148,7 +148,9 @@ export default function Controls() {
           <PreviewPane label="LIVE" overlays={state.live} />
         </div>
 
-        <OverlayList state={state} />
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <OverlayList state={state} />
+        </div>
       </div>
     </div>
   );

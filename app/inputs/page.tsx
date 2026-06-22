@@ -47,7 +47,7 @@ export default function InputsPage() {
     : undefined;
 
   function saveConfig(c: InputOverlayConfig) {
-    if (selectedKey) store.setInputOverlayConfig(selectedKey, c);
+    if (selectedKey) store.setInputOverlayConfig(selectedKey, { ...config, ...c });
   }
 
   function clearConfig() {
@@ -112,20 +112,35 @@ export default function InputsPage() {
           )}
           {selectedInput && (
             <div>
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-lg font-semibold">{selectedInput.title}</h2>
-                  <p className="text-xs text-zinc-500">#{selectedInput.number} &middot; {selectedInput.type}{selectedInput.key === activeKey ? " &middot; LIVE" : ""}</p>
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 className="text-lg font-semibold">{selectedInput.title}</h2>
+                    <p className="text-xs text-zinc-500">#{selectedInput.number} &middot; {selectedInput.type}{selectedInput.key === activeKey ? " &middot; LIVE" : ""}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-zinc-500">Auto-apply</span>
+                      <button
+                        onClick={() => saveConfig({ overlays: config?.overlays ?? {}, autoApply: config?.autoApply === false ? true : false })}
+                        className={`w-8 h-4 rounded-full transition-colors relative ${
+                          config?.autoApply !== false ? "bg-emerald-600" : "bg-zinc-700"
+                        }`}
+                      >
+                        <div
+                          className={`w-3 h-3 rounded-full bg-white absolute top-0.5 transition-transform ${
+                            config?.autoApply !== false ? "translate-x-4" : "translate-x-0.5"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    <button
+                      onClick={clearConfig}
+                      className="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-400 transition-colors"
+                    >
+                      Clear Config
+                    </button>
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={clearConfig}
-                    className="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-400 transition-colors"
-                  >
-                    Clear Config
-                  </button>
-                </div>
-              </div>
 
               <div className="space-y-2">
                 {overlays.map((overlay) => {
