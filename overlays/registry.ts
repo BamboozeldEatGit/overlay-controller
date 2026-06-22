@@ -10,6 +10,19 @@ export interface OverlayAnimation {
   leave?: number;
 }
 
+export type PropType = "string" | "number" | "boolean" | "color" | "select" | "button";
+
+export interface PropDefinition {
+  key: string;
+  label: string;
+  type: PropType;
+  default: any;
+  options?: { label: string; value: any }[];
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
 export interface OverlayConfig {
   id: string;
   name: string;
@@ -17,6 +30,7 @@ export interface OverlayConfig {
   position: OverlayPosition;
   priority: number;
   animation?: OverlayAnimation;
+  props?: PropDefinition[];
   import: () => Promise<any>;
 }
 
@@ -28,6 +42,11 @@ export const overlays: OverlayConfig[] = [
     position: "bottom-left",
     priority: 10,
     animation: { enter: 400, leave: 300 },
+    props: [
+      { key: "label", label: "Label", type: "string", default: "SPEAKER" },
+      { key: "name", label: "Name", type: "string", default: "John Doe" },
+      { key: "role", label: "Role", type: "string", default: "Software Engineer" },
+    ],
     import: () => import("./LowerThird"),
   },
   {
@@ -37,6 +56,16 @@ export const overlays: OverlayConfig[] = [
     position: "top-center",
     priority: 20,
     animation: { enter: 500, leave: 350 },
+    props: [
+      { key: "homeTeam", label: "Home Team", type: "string", default: "HOME" },
+      { key: "awayTeam", label: "Away Team", type: "string", default: "AWAY" },
+      { key: "homeScore", label: "Home Score", type: "number", default: 3, min: 0, max: 99 },
+      { key: "awayScore", label: "Away Score", type: "number", default: 1, min: 0, max: 99 },
+      { key: "status", label: "Status", type: "string", default: "FINAL" },
+      { key: "homeScoreUp", label: "Home +1", type: "button", default: 0 },
+      { key: "awayScoreUp", label: "Away +1", type: "button", default: 0 },
+      { key: "scoresReset", label: "Reset", type: "button", default: 0 },
+    ],
     import: () => import("./ScoreBug"),
   },
   {
@@ -46,6 +75,14 @@ export const overlays: OverlayConfig[] = [
     position: "center",
     priority: 100,
     animation: { enter: 600, leave: 400 },
+    props: [
+      { key: "title", label: "Title", type: "string", default: "Welcome" },
+      { key: "subtitle", label: "Subtitle", type: "string", default: "to the show" },
+      { key: "label", label: "Label", type: "string", default: "Live Presentation" },
+      { key: "bgStart", label: "Bg Start", type: "color", default: "#7c3aed" },
+      { key: "bgEnd", label: "Bg End", type: "color", default: "#312e81" },
+      { key: "cycleBg", label: "Cycle Bg", type: "button", default: 0 },
+    ],
     import: () => import("./FullScreenTitle"),
   },
 ];

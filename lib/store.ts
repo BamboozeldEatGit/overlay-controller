@@ -15,9 +15,39 @@ export interface AppState {
   preview: OverlayState[];
   live: OverlayState[];
   keybinds: KeybindMap;
+  previewOverlayProps: Record<string, Record<string, any>>;
+  liveOverlayProps: Record<string, Record<string, any>>;
 }
 
 const STORAGE_KEY = "vmix-ov-state-v2";
+
+function buildDefaultOverlayProps(): Record<string, Record<string, any>> {
+  const result: Record<string, Record<string, any>> = {};
+  for (const overlay of overlays) {
+    const props: Record<string, any> = {};
+    if (overlay.props) {
+      for (const p of overlay.props) {
+        props[p.key] = p.default;
+      }
+    }
+    result[overlay.id] = props;
+  }
+  return result;
+}
+
+function mergeOverlayProps(
+  saved: Record<string, Record<string, any>>,
+  defaults: Record<string, Record<string, any>>
+): Record<string, Record<string, any>> {
+  const result: Record<string, Record<string, any>> = {};
+  const allKeys = new Set([...Object.keys(saved), ...Object.keys(defaults)]);
+  for (const id of allKeys) {
+    result[id] = { ...defaults[id], ...saved[id] };
+  }
+  return result;
+}
+
+const defaults = buildDefaultOverlayProps();
 
 const defaultState: AppState = {
   preview: overlays.map((o) => ({
@@ -33,6 +63,8 @@ const defaultState: AppState = {
     offsetY: 0,
   })),
   keybinds: {},
+  previewOverlayProps: JSON.parse(JSON.stringify(defaults)),
+  liveOverlayProps: JSON.parse(JSON.stringify(defaults)),
 };
 
 function createStore() {
@@ -42,6 +74,7 @@ function createStore() {
     if (raw) {
       const parsed = JSON.parse(raw) as AppState;
       const ids = overlays.map((o) => o.id);
+      const d = buildDefaultOverlayProps();
       state = {
         preview: ids.map((id) => {
           const found = parsed.preview?.find((s) => s.id === id);
@@ -52,6 +85,8 @@ function createStore() {
           return found ?? { id, enabled: false, offsetX: 0, offsetY: 0 };
         }),
         keybinds: parsed.keybinds ?? {},
+        previewOverlayProps: parsed.previewOverlayProps ? mergeOverlayProps(parsed.previewOverlayProps, d) : JSON.parse(JSON.stringify(d)),
+        liveOverlayProps: parsed.liveOverlayProps ? mergeOverlayProps(parsed.liveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
       };
     } else {
       state = JSON.parse(JSON.stringify(defaultState));
@@ -131,6 +166,43 @@ function createStore() {
     state = {
       ...state,
       live: state.preview.map((o) => ({ ...o })),
+      liveOverlayProps: JSON.parse(JSON.stringify(state.previewOverlayProps)),
+    };
+    emit();
+  }
+
+  function setOverlayProp(overlayId: string, key: string, value: any) {
+    state = {
+      ...state,
+      previewOverlayProps: {
+        ...state.previewOverlayProps,
+        [overlayId]: {
+          ...state.previewOverlayProps[overlayId],
+          [key]: value,
+        },
+      },
+    };
+    emit();
+  }
+
+  function triggerAction(overlayId: string, actionKey: string) {
+    const value = Date.now();
+    state = {
+      ...state,
+      previewOverlayProps: {
+        ...state.previewOverlayProps,
+        [overlayId]: {
+          ...state.previewOverlayProps[overlayId],
+          [actionKey]: value,
+        },
+      },
+      liveOverlayProps: {
+        ...state.liveOverlayProps,
+        [overlayId]: {
+          ...state.liveOverlayProps[overlayId],
+          [actionKey]: value,
+        },
+      },
     };
     emit();
   }
@@ -142,6 +214,8 @@ function createStore() {
     setPreviewOffset,
     setKeybind,
     transitionToLive,
+    setOverlayProp,
+    triggerAction,
   };
 }
 

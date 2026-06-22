@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import { store, type AppState } from "@/lib/store";
-import { overlays, overlayImports } from "@/overlays/registry";
+import { overlays, overlayImports, type PropDefinition } from "@/overlays/registry";
 
 const STORAGE_KEY = "vmix-ov-state-v2";
 
@@ -12,6 +12,8 @@ const serverSnapshot: AppState = {
   preview: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
   live: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
   keybinds: {},
+  previewOverlayProps: {},
+  liveOverlayProps: {},
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -57,6 +59,11 @@ export default function Controls() {
       if (!action) return;
       if (action === "__transition__") {
         store.transitionToLive();
+      } else if (action.startsWith("__action__:")) {
+        const parts = action.split(":");
+        if (parts.length === 3) {
+          store.triggerAction(parts[1], parts[2]);
+        }
       } else {
         store.togglePreview(action);
       }
@@ -176,6 +183,7 @@ function OverlayList({ state }: { state: AppState }) {
               previewState={previewState}
               liveState={liveState}
               bindKey={bindKey}
+              overlayProps={state.previewOverlayProps[overlay.id] ?? {}}
             />
           );
         })}
@@ -189,13 +197,16 @@ function OverlayRow({
   previewState,
   liveState,
   bindKey,
+  overlayProps,
 }: {
   overlay: (typeof overlays)[number];
   previewState: AppState["preview"][number];
   liveState: AppState["live"][number];
   bindKey: string | null;
+  overlayProps: Record<string, any>;
 }) {
   const [capturing, setCapturing] = useState(false);
+  const [showProps, setShowProps] = useState(false);
 
   const handleKeyCapture = useCallback(
     (e: React.KeyboardEvent) => {
@@ -209,67 +220,233 @@ function OverlayRow({
     [capturing, overlay.id]
   );
 
-  return (
-    <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800">
-      <button
-        onClick={() => store.togglePreview(overlay.id)}
-        className={`w-8 h-5 rounded-full transition-colors relative ${
-          previewState.enabled ? "bg-emerald-600" : "bg-zinc-700"
-        }`}
-      >
-        <div
-          className={`w-3.5 h-3.5 rounded-full bg-white absolute top-0.5 transition-transform ${
-            previewState.enabled ? "translate-x-4" : "translate-x-0.5"
-          }`}
-        />
-      </button>
+  const hasProps = overlay.props && overlay.props.length > 0;
 
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium truncate">{overlay.name}</div>
-        <div className="text-[10px] text-zinc-500">
-          {overlay.position} &middot; P{overlay.priority}
-          {liveState.enabled && !previewState.enabled && (
-            <span className="text-amber-500 ml-2">(live)</span>
+  return (
+    <div className="flex flex-col rounded-lg bg-zinc-900 border border-zinc-800">
+      <div className="flex items-center gap-3 px-3 py-2">
+        <button
+          onClick={() => store.togglePreview(overlay.id)}
+          className={`w-8 h-5 rounded-full transition-colors relative shrink-0 ${
+            previewState.enabled ? "bg-emerald-600" : "bg-zinc-700"
+          }`}
+        >
+          <div
+            className={`w-3.5 h-3.5 rounded-full bg-white absolute top-0.5 transition-transform ${
+              previewState.enabled ? "translate-x-4" : "translate-x-0.5"
+            }`}
+          />
+        </button>
+
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-medium truncate">{overlay.name}</div>
+          <div className="text-[10px] text-zinc-500">
+            {overlay.position} &middot; P{overlay.priority}
+            {liveState.enabled && !previewState.enabled && (
+              <span className="text-amber-500 ml-2">(live)</span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] text-zinc-600">X</span>
+          <input
+            type="number"
+            value={previewState.offsetX}
+            onChange={(e) => store.setPreviewOffset(overlay.id, Number(e.target.value), previewState.offsetY)}
+            className="w-14 h-7 bg-zinc-800 rounded text-xs text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+          />
+          <span className="text-[10px] text-zinc-600">Y</span>
+          <input
+            type="number"
+            value={previewState.offsetY}
+            onChange={(e) => store.setPreviewOffset(overlay.id, previewState.offsetX, Number(e.target.value))}
+            className="w-14 h-7 bg-zinc-800 rounded text-xs text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+          />
+        </div>
+
+        <div className="flex items-center gap-1">
+          <input
+            readOnly
+            value={capturing ? "..." : bindKey ?? ""}
+            placeholder="key"
+            onFocus={() => setCapturing(true)}
+            onBlur={() => setTimeout(() => setCapturing(false), 200)}
+            onKeyDown={handleKeyCapture}
+            className="w-10 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 uppercase cursor-pointer"
+          />
+          {bindKey && (
+            <button
+              onClick={() => store.setKeybind(bindKey, null)}
+              className="text-zinc-600 hover:text-zinc-400 text-xs"
+            >
+              &times;
+            </button>
           )}
         </div>
-      </div>
 
-      <div className="flex items-center gap-1.5">
-        <span className="text-[10px] text-zinc-600">X</span>
-        <input
-          type="number"
-          value={previewState.offsetX}
-          onChange={(e) => store.setPreviewOffset(overlay.id, Number(e.target.value), previewState.offsetY)}
-          className="w-14 h-7 bg-zinc-800 rounded text-xs text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500"
-        />
-        <span className="text-[10px] text-zinc-600">Y</span>
-        <input
-          type="number"
-          value={previewState.offsetY}
-          onChange={(e) => store.setPreviewOffset(overlay.id, previewState.offsetX, Number(e.target.value))}
-          className="w-14 h-7 bg-zinc-800 rounded text-xs text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500"
-        />
-      </div>
-
-      <div className="flex items-center gap-1">
-        <input
-          readOnly
-          value={capturing ? "..." : bindKey ?? ""}
-          placeholder="key"
-          onFocus={() => setCapturing(true)}
-          onBlur={() => setTimeout(() => setCapturing(false), 200)}
-          onKeyDown={handleKeyCapture}
-          className="w-10 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 uppercase cursor-pointer"
-        />
-        {bindKey && (
+        {hasProps && (
           <button
-            onClick={() => store.setKeybind(bindKey, null)}
-            className="text-zinc-600 hover:text-zinc-400 text-xs"
+            onClick={() => setShowProps(!showProps)}
+            className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors shrink-0"
           >
-            &times;
+            {showProps ? "Props ▲" : "Props ▼"}
           </button>
         )}
       </div>
+
+      {hasProps && showProps && (
+        <div className="px-3 pb-2 pt-0 border-t border-zinc-800 mt-1">
+          <PropEditor overlay={overlay} overlayProps={overlayProps} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PropEditor({
+  overlay,
+  overlayProps,
+}: {
+  overlay: (typeof overlays)[number];
+  overlayProps: Record<string, any>;
+}) {
+  const defs = overlay.props;
+  if (!defs) return null;
+
+  return (
+    <div className="pt-2 space-y-1.5">
+      {defs.map((prop) => (
+        <PropInput
+          key={prop.key}
+          prop={prop}
+          overlay={overlay}
+          value={overlayProps[prop.key] ?? prop.default}
+          onChange={(val) => store.setOverlayProp(overlay.id, prop.key, val)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function PropInput({
+  prop,
+  overlay,
+  value,
+  onChange,
+}: {
+  prop: PropDefinition;
+  overlay: (typeof overlays)[number];
+  value: any;
+  onChange: (val: any) => void;
+}) {
+  const [actionCapturing, setActionCapturing] = useState(false);
+
+  const actionBindKey = useMemo(() => {
+    if (prop.type !== "button") return null;
+    return Object.entries(store.getState().keybinds).find(
+      ([, v]) => v === `__action__:${overlay.id}:${prop.key}`
+    )?.[0] ?? null;
+  }, [prop.type, prop.key, overlay.id]);
+
+  const handleActionKeyCapture = useCallback(
+    (e: React.KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (actionCapturing) {
+        store.setKeybind(e.key, `__action__:${overlay.id}:${prop.key}`);
+        setActionCapturing(false);
+      }
+    },
+    [actionCapturing, overlay.id, prop.key]
+  );
+
+  return (
+    <div className="flex items-center gap-2">
+      <label className="text-[10px] text-zinc-500 w-16 shrink-0">{prop.label}</label>
+      {prop.type === "string" && (
+        <input
+          type="text"
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-7 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 focus:outline-none focus:border-zinc-500 flex-1"
+        />
+      )}
+      {prop.type === "number" && (
+        <input
+          type="number"
+          value={value ?? 0}
+          min={prop.min}
+          max={prop.max}
+          step={prop.step}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="h-7 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 focus:outline-none focus:border-zinc-500 w-20"
+        />
+      )}
+      {prop.type === "boolean" && (
+        <button
+          onClick={() => onChange(!value)}
+          className={`w-8 h-4 rounded-full transition-colors relative ${
+            value ? "bg-emerald-600" : "bg-zinc-700"
+          }`}
+        >
+          <div
+            className={`w-3 h-3 rounded-full bg-white absolute top-0.5 transition-transform ${
+              value ? "translate-x-4" : "translate-x-0.5"
+            }`}
+          />
+        </button>
+      )}
+      {prop.type === "color" && (
+        <input
+          type="color"
+          value={value ?? "#000000"}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-7 w-10 bg-zinc-800 rounded border border-zinc-700 cursor-pointer"
+        />
+      )}
+      {prop.type === "select" && prop.options && (
+        <select
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-7 bg-zinc-800 rounded text-xs text-zinc-300 px-1 border border-zinc-700 focus:outline-none focus:border-zinc-500 flex-1"
+        >
+          {prop.options.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      )}
+      {prop.type === "button" && (
+        <>
+          <button
+            onClick={() => store.triggerAction(overlay.id, prop.key)}
+            className="h-7 px-3 rounded bg-zinc-700 hover:bg-zinc-600 text-xs text-zinc-200 transition-colors"
+          >
+            {prop.label}
+          </button>
+          <div className="flex items-center gap-1">
+            <input
+              readOnly
+              value={actionCapturing ? "..." : actionBindKey ?? ""}
+              placeholder="key"
+              onFocus={() => setActionCapturing(true)}
+              onBlur={() => setTimeout(() => setActionCapturing(false), 200)}
+              onKeyDown={handleActionKeyCapture}
+              className="w-10 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 uppercase cursor-pointer"
+            />
+            {actionBindKey && (
+              <button
+                onClick={() => store.setKeybind(actionBindKey, null)}
+                className="text-zinc-600 hover:text-zinc-400 text-xs"
+              >
+                &times;
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

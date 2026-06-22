@@ -34,8 +34,20 @@ function readLive(): OverlayState[] {
   return defaultLive.map((s) => ({ ...s }));
 }
 
+function readLiveOverlayProps(): Record<string, Record<string, any>> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return parsed.liveOverlayProps ?? {};
+    }
+  } catch {}
+  return {};
+}
+
 export default function StreamOut() {
   const [live, setLive] = useState(readLive);
+  const [liveOverlayProps, setLiveOverlayProps] = useState(readLiveOverlayProps);
   const [renderQueue, setRenderQueue] = useState<AnimOverlay[]>(() =>
     readLive().filter((s) => s.enabled).map((s) => ({ ...s, phase: "entered" }))
   );
@@ -54,8 +66,13 @@ export default function StreamOut() {
     let socket: Awaited<ReturnType<typeof import("socket.io-client")["io"]>> | null = null;
     import("socket.io-client").then(({ io }) => {
       socket = io("http://localhost:3002");
-      socket.on("state:update", (newState: { live: OverlayState[] }) => {
-        setLive(newState.live.map((s) => ({ ...s })));
+      socket.on("state:update", (newState: any) => {
+        if (newState.live) {
+          setLive(newState.live.map((s: any) => ({ ...s })));
+        }
+        if (newState.liveOverlayProps) {
+          setLiveOverlayProps(newState.liveOverlayProps);
+        }
       });
     });
     return () => { socket?.disconnect(); };
@@ -148,7 +165,7 @@ export default function StreamOut() {
             transform: `translate(${s.offsetX}px, ${s.offsetY}px)`,
           }}
         >
-          <OverlayComponent id={s.id} phase={s.phase} />
+          <OverlayComponent id={s.id} phase={s.phase} props={liveOverlayProps[s.id] ?? {}} />
         </div>
       ))}
       {!hasContent && (
@@ -160,7 +177,7 @@ export default function StreamOut() {
   );
 }
 
-function OverlayComponent({ id, phase }: { id: string; phase: AnimationPhase }) {
+function OverlayComponent({ id, phase, props }: { id: string; phase: AnimationPhase; props: Record<string, any> }) {
   const [Component, setComponent] = useState<React.ComponentType<any> | null>(null);
 
   useEffect(() => {
@@ -169,5 +186,5 @@ function OverlayComponent({ id, phase }: { id: string; phase: AnimationPhase }) 
   }, [id]);
 
   if (!Component) return null;
-  return <Component phase={phase} />;
+  return <Component phase={phase} {...props} />;
 }

@@ -1,8 +1,46 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { AnimationPhase } from "@/overlays/registry";
 
-export default function FullScreenTitle({ phase }: { phase?: AnimationPhase }) {
+interface FullScreenTitleProps {
+  phase?: AnimationPhase;
+  title?: string;
+  subtitle?: string;
+  label?: string;
+  bgStart?: string;
+  bgEnd?: string;
+  cycleBg?: number;
+}
+
+const cycles = [
+  { start: "#7c3aed", end: "#312e81" },
+  { start: "#dc2626", end: "#7f1d1d" },
+  { start: "#059669", end: "#064e3b" },
+  { start: "#2563eb", end: "#1e3a5f" },
+  { start: "#d97706", end: "#78350f" },
+];
+
+export default function FullScreenTitle({
+  phase,
+  title = "Welcome",
+  subtitle = "to the show",
+  label = "Live Presentation",
+  bgStart = "#7c3aed",
+  bgEnd = "#312e81",
+  cycleBg = 0,
+}: FullScreenTitleProps) {
+  const [bgCycle, setBgCycle] = useState(0);
+
+  useEffect(() => {
+    if (cycleBg !== 0) {
+      setBgCycle((p) => (p + 1) % cycles.length);
+    }
+  }, [cycleBg]);
+
+  const cycle = cycles[bgCycle];
+  const bg = `${cycle.start}, ${cycle.end}`;
+
   const containerAnim = phase === "entering"
     ? { animation: "scaleIn 0.6s ease-out forwards" }
     : phase === "leaving"
@@ -15,16 +53,19 @@ export default function FullScreenTitle({ phase }: { phase?: AnimationPhase }) {
 
   return (
     <div
-      className="w-full h-full flex items-center justify-center bg-gradient-to-br from-violet-600 to-indigo-900"
-      style={containerAnim}
+      className="w-full h-full flex items-center justify-center"
+      style={{
+        ...containerAnim,
+        background: `linear-gradient(135deg, ${cycle.start}, ${cycle.end})`,
+      }}
     >
       <div className="text-center text-white" style={contentAnim}>
         <div className="text-sm tracking-widest uppercase opacity-60 mb-2">
-          Live Presentation
+          {label}
         </div>
-        <div className="text-4xl font-black">Welcome</div>
+        <div className="text-4xl font-black">{title}</div>
         <div className="mt-2 h-1 w-24 mx-auto bg-white/40 rounded" />
-        <div className="text-lg mt-3 opacity-80">to the show</div>
+        <div className="text-lg mt-3 opacity-80">{subtitle}</div>
       </div>
     </div>
   );
