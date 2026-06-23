@@ -199,7 +199,7 @@ function OverlayLayer({
   offsetY: number;
   overlayProps: Record<string, any>;
 }) {
-  const [Component, setComponent] = useState<React.ComponentType | null>(null);
+  const [Component, setComponent] = useState<React.ComponentType<any> | null>(null);
 
   useEffect(() => {
     config.import().then((mod) => setComponent(() => mod.default));

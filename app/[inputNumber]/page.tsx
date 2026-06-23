@@ -47,19 +47,23 @@ function computeEffectiveOverlays(
 ): EffectiveOverlay[] {
   const result: EffectiveOverlay[] = [];
   for (const master of masterLive) {
+    const entry = config?.overlays?.[master.id];
     if (isActive) {
-      // Active input: pure master state — no config involvement at all
-      if (!master.enabled) continue;
-      result.push({
-        id: master.id,
-        offsetX: master.offsetX,
-        offsetY: master.offsetY,
-        props: { ...(masterProps[master.id] ?? {}) },
-        isInputSpecific: false,
-      });
+      // Active input: show overlays from this input's config only.
+      // Shared overlays (also in master state) show immediately as common
+      // using current live props. Config-only overlays are input-specific
+      // and appear after the transition delay.
+      if (entry?.enabled) {
+        result.push({
+          id: master.id,
+          offsetX: master.enabled ? master.offsetX : 0,
+          offsetY: master.enabled ? master.offsetY : 0,
+          props: { ...(entry.props ?? {}), ...(masterProps[master.id] ?? {}) },
+          isInputSpecific: !master.enabled,
+        });
+      }
     } else {
       // Inactive input: show only what config enables
-      const entry = config?.overlays?.[master.id];
       if (master.enabled && entry?.enabled) {
         result.push({
           id: master.id,
@@ -431,11 +435,7 @@ export default function InputStreamOutPage({
           />
         </OverlayAnim>
       ))}
-      {!hasContent && (
-        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] text-white/20">
-          vMix Overlay Stream #{num} — no overlays active
-        </div>
-      )}
+      {!hasContent && <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] text-white/20" />}
     </div>
   );
 }

@@ -281,11 +281,7 @@ export default function StreamOut() {
           <OverlayComponent id={s.id} phase={s.phase} transitionKey={transitionKeys[s.id] ?? 0} props={liveOverlayProps[s.id] ?? {}} />
         </OverlayAnim>
       ))}
-      {!hasContent && (
-        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] text-white/20">
-          vMix Overlay Stream — no overlays active
-        </div>
-      )}
+      {!hasContent && <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] text-white/20" />}
     </div>
   );
 }
