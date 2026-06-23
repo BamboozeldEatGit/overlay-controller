@@ -72,13 +72,13 @@ const defaults = buildDefaultOverlayProps();
 const defaultState: AppState = {
   preview: overlays.map((o) => ({
     id: o.id,
-    enabled: true,
+    enabled: false,
     offsetX: 0,
     offsetY: 0,
   })),
   live: overlays.map((o) => ({
     id: o.id,
-    enabled: true,
+    enabled: false,
     offsetX: 0,
     offsetY: 0,
   })),

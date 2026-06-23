@@ -166,6 +166,7 @@ export default function InputStreamOutPage({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevActiveRef = useRef(false);
   const isFirstActivation = useRef(true);
+  const animInitDone = useRef(false);
   useEffect(() => {
     if (!bgSet.current) {
       document.body.style.background = "transparent";
@@ -339,7 +340,8 @@ export default function InputStreamOutPage({
     const curIds = curEnabled.map((s) => s.id);
     const prevIds = prevIdsRef.current;
 
-    if (prevIds.length === 0 && renderQueue.length === 0) {
+    if (prevIds.length === 0 && renderQueue.length === 0 && !animInitDone.current) {
+      animInitDone.current = true;
       const initial = curEnabled.map((s) => ({ ...s, phase: "entered" as const }));
       setRenderQueue(initial);
       prevIdsRef.current = initial.map((s) => s.id);
