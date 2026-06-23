@@ -224,23 +224,18 @@ function createStore() {
   function applyInputOverlayConfig(inputKey: string) {
     const config = state.inputOverlayConfigs?.[inputKey];
     if (!config) return;
-    // Reset all overlays to defaults (disabled with default props) so stale
-    // properties from a previous input don't leak through.
-    const d = buildDefaultOverlayProps();
-    const defaultProps = JSON.parse(JSON.stringify(d));
+    // Update only the overlays this config manages; leave others untouched
+    // so manual toggles from the controls page survive config apply.
     const nextPreview = state.preview.map((s) => {
       const entry = config.overlays[s.id];
       if (entry) return { ...s, enabled: entry.enabled };
-      return { ...s, enabled: false };
+      return s;
     });
-    // Build props: start fresh from defaults, then apply config entries on top
-    const nextProps: Record<string, Record<string, any>> = { ...defaultProps };
+    // Apply config props on top of existing preview props
+    const nextProps: Record<string, Record<string, any>> = { ...state.previewOverlayProps };
     for (const [overlayId, entry] of Object.entries(config.overlays)) {
       nextProps[overlayId] = { ...nextProps[overlayId], ...entry.props };
     }
-    // Only update preview, then transition to live — this preserves:
-    // - Normal animation pipeline (entering overlays get reveal animation)
-    // - Manual controls (user toggles from controls page are still respected)
     state = {
       ...state,
       preview: nextPreview,

@@ -49,10 +49,10 @@ function computeEffectiveOverlays(
   for (const master of masterLive) {
     const entry = config?.overlays?.[master.id];
     if (isActive) {
-      // Active input: show overlays from this input's config only.
-      // Shared overlays (also in master state) show immediately as common
-      // using current live props. Config-only overlays are input-specific
-      // and appear after the transition delay.
+      // Active input: show config overlays, plus any overlay manually
+      // toggled from the controls page (master state). The fallback
+      // only fires for explicitly-enabled overlays because the default
+      // `enabled` is now `false`.
       if (entry?.enabled) {
         result.push({
           id: master.id,
@@ -60,6 +60,14 @@ function computeEffectiveOverlays(
           offsetY: master.enabled ? master.offsetY : 0,
           props: { ...(entry.props ?? {}), ...(masterProps[master.id] ?? {}) },
           isInputSpecific: !master.enabled,
+        });
+      } else if (master.enabled) {
+        result.push({
+          id: master.id,
+          offsetX: master.offsetX,
+          offsetY: master.offsetY,
+          props: { ...(masterProps[master.id] ?? {}) },
+          isInputSpecific: false,
         });
       }
     } else {
