@@ -15,6 +15,8 @@ const serverSnapshot: AppState = {
   previewOverlayProps: {},
   liveOverlayProps: {},
   inputOverlayConfigs: {},
+  vmixActiveInputKey: null,
+  previousLiveOverlayProps: {},
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -135,7 +137,7 @@ export default function Controls() {
 
       <div className="flex-1 flex flex-col p-4 gap-4 min-h-0">
         <div className="flex gap-4 flex-shrink-0 min-h-0">
-          <PreviewPane label="PREVIEW" overlays={state.preview} />
+          <PreviewPane label="PREVIEW" overlays={state.preview} overlayProps={state.previewOverlayProps} />
           <div className="flex flex-col items-center gap-2">
             <button
               onClick={() => store.transitionToLive()}
@@ -145,7 +147,7 @@ export default function Controls() {
             </button>
             <TransitionKeybind state={state} />
           </div>
-          <PreviewPane label="LIVE" overlays={state.live} />
+          <PreviewPane label="LIVE" overlays={state.live} overlayProps={state.liveOverlayProps} />
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto">
@@ -156,7 +158,7 @@ export default function Controls() {
   );
 }
 
-function PreviewPane({ label, overlays: overlayStates }: { label: string; overlays: AppState["preview"] }) {
+function PreviewPane({ label, overlays: overlayStates, overlayProps }: { label: string; overlays: AppState["preview"]; overlayProps: Record<string, Record<string, any>> }) {
   const loaded = useRef(false);
   const [, force] = useState(0);
 
@@ -179,7 +181,7 @@ function PreviewPane({ label, overlays: overlayStates }: { label: string; overla
       <div className="relative w-full flex-1 bg-zinc-900 rounded-lg overflow-hidden" style={{ aspectRatio: "16/9" }}>
         {loaded.current &&
           sorted.map(({ state: s, config }) => (
-            <OverlayLayer key={s.id} config={config} offsetX={s.offsetX} offsetY={s.offsetY} />
+            <OverlayLayer key={s.id} config={config} offsetX={s.offsetX} offsetY={s.offsetY} overlayProps={overlayProps[config.id] ?? {}} />
           ))}
       </div>
     </div>
@@ -190,10 +192,12 @@ function OverlayLayer({
   config,
   offsetX,
   offsetY,
+  overlayProps,
 }: {
   config: (typeof overlays)[number];
   offsetX: number;
   offsetY: number;
+  overlayProps: Record<string, any>;
 }) {
   const [Component, setComponent] = useState<React.ComponentType | null>(null);
 
@@ -206,7 +210,7 @@ function OverlayLayer({
       className="absolute inset-0"
       style={{ zIndex: config.priority, transform: `translate(${offsetX}px, ${offsetY}px)` }}
     >
-      {Component && <Component />}
+      {Component && <Component phase="entered" {...overlayProps} />}
     </div>
   );
 }

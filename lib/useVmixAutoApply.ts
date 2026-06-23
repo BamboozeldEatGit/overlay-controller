@@ -18,6 +18,8 @@ export function useVmixAutoApply() {
 
         if (active && active !== prevActiveRef.current) {
           prevActiveRef.current = active;
+          // Always update the store with the active input key
+          store.setVmixActiveInputKey(active);
           const configs = store.getState().inputOverlayConfigs;
           const config = configs[active];
           if (config && config.autoApply !== false) {

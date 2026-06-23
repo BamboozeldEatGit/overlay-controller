@@ -16,6 +16,8 @@ const serverSnapshot: AppState = {
   previewOverlayProps: {},
   liveOverlayProps: {},
   inputOverlayConfigs: {},
+  vmixActiveInputKey: null,
+  previousLiveOverlayProps: {},
 };
 const getServerSnapshot = () => serverSnapshot;
 

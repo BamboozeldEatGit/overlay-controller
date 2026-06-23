@@ -40,6 +40,7 @@ export interface OverlayConfig {
   priority: number;
   animation?: OverlayAnimation;
   props?: PropDefinition[];
+  retainPropsDuringTransition?: boolean;
   import: () => Promise<any>;
 }
 
@@ -84,6 +85,7 @@ export const overlays: OverlayConfig[] = [
     position: "top-left",
     priority: 60,
     animation: { enter: 1200, leave: 350 },
+    retainPropsDuringTransition: true,
     props: [
       { key: "startQuarter", label: "Quarter", type: "string", default: "Start" },
       { key: "startTime", label: "Time", type: "string", default: "9:34" },

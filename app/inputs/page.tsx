@@ -14,6 +14,8 @@ const serverSnapshot: AppState = {
   previewOverlayProps: {},
   liveOverlayProps: {},
   inputOverlayConfigs: {},
+  vmixActiveInputKey: null,
+  previousLiveOverlayProps: {},
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -93,6 +95,15 @@ export default function InputsPage() {
                 {hasConfig && (
                   <span className="text-[9px] px-1 py-0.5 rounded bg-amber-900/50 text-amber-400 shrink-0">CFG</span>
                 )}
+                <a
+                  href={`/${input.number}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 shrink-0 transition-colors"
+                  title="Open this input's stream output in a new tab"
+                >
+                  SO
+                </a>
               </button>
             );
           })}

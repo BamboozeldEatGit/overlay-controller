@@ -33,6 +33,10 @@ export interface AppState {
   transitionSource?: "manual" | "input";
   /** When true, entering overlays skip their reveal animation on this transition */
   disableAnimation?: boolean;
+  /** The currently active vMix input key (polled by auto-apply hook) */
+  vmixActiveInputKey: string | null;
+  /** Snapshot of liveOverlayProps taken at the moment vmixActiveInputKey last changed (before config apply) */
+  previousLiveOverlayProps: Record<string, Record<string, any>>;
 }
 
 const STORAGE_KEY = "vmix-ov-state-v2";
@@ -82,6 +86,8 @@ const defaultState: AppState = {
   previewOverlayProps: JSON.parse(JSON.stringify(defaults)),
   liveOverlayProps: JSON.parse(JSON.stringify(defaults)),
   inputOverlayConfigs: {},
+  vmixActiveInputKey: null,
+  previousLiveOverlayProps: JSON.parse(JSON.stringify(defaults)),
 };
 
 function createStore() {
@@ -105,6 +111,8 @@ function createStore() {
         previewOverlayProps: parsed.previewOverlayProps ? mergeOverlayProps(parsed.previewOverlayProps, d) : JSON.parse(JSON.stringify(d)),
         liveOverlayProps: parsed.liveOverlayProps ? mergeOverlayProps(parsed.liveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
         inputOverlayConfigs: parsed.inputOverlayConfigs ?? {},
+        vmixActiveInputKey: parsed.vmixActiveInputKey ?? null,
+        previousLiveOverlayProps: parsed.previousLiveOverlayProps ? mergeOverlayProps(parsed.previousLiveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
       };
     } else {
       state = JSON.parse(JSON.stringify(defaultState));
@@ -131,6 +139,14 @@ function createStore() {
     import("socket.io-client").then(({ io }) => {
       const s = io("http://localhost:3002");
       socketEmitter = (st: AppState) => s.emit("state:update", st);
+      // Listen for remote state updates (from other tabs/pages, e.g. OBS browser sources)
+      s.on("state:update", (remoteState: AppState) => {
+        if (remoteState) {
+          state = remoteState;
+          save();
+          listeners.forEach((fn) => fn());
+        }
+      });
     });
   }
 
@@ -233,6 +249,15 @@ function createStore() {
     transitionToLive("input", false);
   }
 
+  function setVmixActiveInputKey(key: string | null) {
+    state = {
+      ...state,
+      vmixActiveInputKey: key,
+      previousLiveOverlayProps: JSON.parse(JSON.stringify(state.liveOverlayProps)),
+    };
+    emit();
+  }
+
   function transitionToLive(source?: "manual" | "input", disableAnimation?: boolean) {
     state = {
       ...state,
@@ -254,6 +279,7 @@ function createStore() {
     setOverlayProp,
     setInputOverlayConfig,
     applyInputOverlayConfig,
+    setVmixActiveInputKey,
   };
 }
 
