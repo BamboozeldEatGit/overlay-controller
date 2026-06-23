@@ -19,6 +19,7 @@ export interface InputOverlayEntry {
 export interface InputOverlayConfig {
   overlays: Record<string, InputOverlayEntry>;
   autoApply?: boolean;
+  transitionDelay?: number;
 }
 
 export interface AppState {
@@ -28,6 +29,10 @@ export interface AppState {
   previewOverlayProps: Record<string, Record<string, any>>;
   liveOverlayProps: Record<string, Record<string, any>>;
   inputOverlayConfigs: Record<string, InputOverlayConfig>;
+  /** Tracks whether the latest transition came from a manual TRANSITION button press or from an input config apply */
+  transitionSource?: "manual" | "input";
+  /** When true, entering overlays skip their reveal animation on this transition */
+  disableAnimation?: boolean;
 }
 
 const STORAGE_KEY = "vmix-ov-state-v2";
@@ -175,15 +180,6 @@ function createStore() {
     emit();
   }
 
-  function transitionToLive() {
-    state = {
-      ...state,
-      live: state.preview.map((o) => ({ ...o })),
-      liveOverlayProps: JSON.parse(JSON.stringify(state.previewOverlayProps)),
-    };
-    emit();
-  }
-
   function setOverlayProp(overlayId: string, key: string, value: any) {
     state = {
       ...state,
@@ -226,12 +222,26 @@ function createStore() {
     for (const [overlayId, entry] of Object.entries(config.overlays)) {
       nextProps[overlayId] = { ...nextProps[overlayId], ...entry.props };
     }
+    // Only update preview, then transition to live — this preserves:
+    // - Normal animation pipeline (entering overlays get reveal animation)
+    // - Manual controls (user toggles from controls page are still respected)
     state = {
       ...state,
       preview: nextPreview,
       previewOverlayProps: nextProps,
     };
-    transitionToLive();
+    transitionToLive("input", false);
+  }
+
+  function transitionToLive(source?: "manual" | "input", disableAnimation?: boolean) {
+    state = {
+      ...state,
+      live: state.preview.map((o) => ({ ...o })),
+      liveOverlayProps: JSON.parse(JSON.stringify(state.previewOverlayProps)),
+      transitionSource: source ?? "manual",
+      disableAnimation: disableAnimation ?? false,
+    };
+    emit();
   }
 
   return {

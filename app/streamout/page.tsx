@@ -82,6 +82,8 @@ export default function StreamOut() {
   });
   const [liveOverlayProps, setLiveOverlayProps] = useState<Record<string, Record<string, any>>>(storeState.liveOverlayProps);
   const [transitionKeys, setTransitionKeys] = useState<Record<string, number>>({});
+  const [socketTransitionSource, setSocketTransitionSource] = useState<"manual" | "input" | null>(null);
+  const [socketDisableAnimation, setSocketDisableAnimation] = useState<boolean | null>(null);
   const [renderQueue, setRenderQueue] = useState<AnimOverlay[]>(() =>
     storeState.live.filter((s) => s.enabled).map((s) => ({ id: s.id, enabled: s.enabled, offsetX: s.offsetX, offsetY: s.offsetY, phase: "entered" }))
   );
@@ -111,6 +113,15 @@ export default function StreamOut() {
       socket.on("state:update", (newState: any) => {
         if (newState.live) {
           setLive(newState.live.map((s: any) => ({ ...s })));
+        }
+        // Capture transitionSource from socket so the animation effect knows
+        // whether this was an input transition (skip leave animations)
+        if (newState.transitionSource) {
+          setSocketTransitionSource(newState.transitionSource);
+        }
+        // Capture disableAnimation flag from socket
+        if (newState.disableAnimation !== undefined) {
+          setSocketDisableAnimation(newState.disableAnimation);
         }
         if (newState.liveOverlayProps) {
           const prev = prevLivePropsRef.current;
@@ -177,6 +188,14 @@ export default function StreamOut() {
     const curEnabled = live.filter((s) => s.enabled);
     const curIds = curEnabled.map((s) => s.id);
     const prevIds = prevIdsRef.current;
+    // Clear transient flags after consuming them
+    if (socketTransitionSource) {
+      setSocketTransitionSource(null);
+    }
+    if (socketDisableAnimation) {
+      setSocketDisableAnimation(null);
+    }
+
     if (prevIds.length === 0 && renderQueue.length === 0) {
       const initial = curEnabled.map((s) => ({ ...s, phase: "entered" as const }));
       setRenderQueue(initial);
@@ -197,11 +216,13 @@ export default function StreamOut() {
       let next = [...prev];
       for (const id of leavingIds) {
         const cfg = overlays.find((o) => o.id === id);
-        const dur = cfg?.animation?.leave ?? 0;
-        if (dur > 0) {
-          next = next.map((o) => (o.id === id ? { ...o, phase: "leaving" as const } : o));
-        } else {
-          next = next.filter((o) => o.id !== id);
+        if (cfg) {
+          const dur = cfg.animation?.leave ?? 0;
+          if (dur > 0) {
+            next = next.map((o) => (o.id === id ? { ...o, phase: "leaving" as const } : o));
+          } else {
+            next = next.filter((o) => o.id !== id);
+          }
         }
       }
       for (const s of entering) {
@@ -236,7 +257,7 @@ export default function StreamOut() {
     }
 
     prevIdsRef.current = curIds;
-  }, [live]);
+  }, [live, storeState.transitionSource]);
 
   const sorted = renderQueue
     .map((s) => ({ state: s, config: overlays.find((o) => o.id === s.id)! }))

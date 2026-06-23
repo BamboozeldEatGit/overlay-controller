@@ -121,7 +121,7 @@ export default function InputsPage() {
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-zinc-500">Auto-apply</span>
                       <button
-                        onClick={() => saveConfig({ overlays: config?.overlays ?? {}, autoApply: config?.autoApply === false ? true : false })}
+                        onClick={() => saveConfig({ overlays: config?.overlays ?? {}, autoApply: config?.autoApply === false ? true : false, transitionDelay: config?.transitionDelay ?? 0 })}
                         className={`w-8 h-4 rounded-full transition-colors relative ${
                           config?.autoApply !== false ? "bg-emerald-600" : "bg-zinc-700"
                         }`}
@@ -132,6 +132,18 @@ export default function InputsPage() {
                           }`}
                         />
                       </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-zinc-500">Delay (ms)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={5000}
+                        step={100}
+                        value={config?.transitionDelay ?? 0}
+                        onChange={(e) => saveConfig({ overlays: config?.overlays ?? {}, autoApply: config?.autoApply ?? true, transitionDelay: Math.max(0, parseInt(e.target.value) || 0) })}
+                        className="h-7 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 focus:outline-none focus:border-zinc-500 w-16"
+                      />
                     </div>
                     <button
                       onClick={clearConfig}
