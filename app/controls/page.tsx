@@ -54,6 +54,38 @@ function executeAction(overlayId: string, propKey: string) {
   }
 }
 
+function eventToShortcut(e: { key: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }): string {
+  const parts: string[] = [];
+  if (e.ctrlKey) parts.push("ctrl");
+  if (e.shiftKey) parts.push("shift");
+  if (e.altKey) parts.push("alt");
+  if (e.metaKey) parts.push("meta");
+  const key = e.key;
+  if (key === "Control" || key === "Shift" || key === "Alt" || key === "Meta") return "";
+  const normalizedKey = key.length === 1 ? key.toLowerCase() : key;
+  parts.push(normalizedKey);
+  return parts.join("+");
+}
+
+function formatShortcut(s: string): string {
+  return s.split("+").map((p) => {
+    if (p === "ctrl") return "Ctrl";
+    if (p === "shift") return "Shift";
+    if (p === "alt") return "Alt";
+    if (p === "meta") return "Meta";
+    if (p === " ") return "Space";
+    if (p === "enter") return "Enter";
+    if (p === "escape") return "Esc";
+    if (p === "arrowup") return "↑";
+    if (p === "arrowdown") return "↓";
+    if (p === "arrowleft") return "←";
+    if (p === "arrowright") return "→";
+    if (p === "tab") return "Tab";
+    if (p === "backspace") return "Bksp";
+    return p.toUpperCase();
+  }).join("+");
+}
+
 export default function Controls() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const [status, setStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
@@ -91,8 +123,10 @@ export default function Controls() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.repeat) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const action = state.keybinds[e.key];
+      const shortcut = eventToShortcut(e);
+      const action = state.keybinds[shortcut];
       if (!action) return;
       if (action === "__transition__") {
         store.transitionToLive();
@@ -260,8 +294,10 @@ function OverlayRow({
   useEffect(() => {
     if (!capturing) return;
     function onKey(e: KeyboardEvent) {
+      const shortcut = eventToShortcut(e);
+      if (!shortcut) return;
       e.preventDefault();
-      store.setKeybind(e.key, overlay.id);
+      store.setKeybind(shortcut, overlay.id);
       setCapturing(false);
       switchRef.current?.focus();
     }
@@ -293,8 +329,8 @@ function OverlayRow({
             >
               {capturing ? (
                 <span className="text-[6px] font-bold text-zinc-800">?</span>
-              ) : bindKey ? (
-                <span className="text-[6px] font-bold text-zinc-800">{bindKey.toUpperCase()}</span>
+              ) : bindKey && bindKey.length <= 2 ? (
+                <span className="text-[6px] font-bold text-zinc-800">{formatShortcut(bindKey)}</span>
               ) : null}
             </div>
           </button>
@@ -308,6 +344,12 @@ function OverlayRow({
             </button>
           )}
         </div>
+
+        {bindKey && !capturing && (
+          <kbd className="text-[9px] px-1 py-[1px] bg-zinc-800 rounded text-zinc-400 font-mono shrink-0 max-w-[80px] truncate">
+            {formatShortcut(bindKey)}
+          </kbd>
+        )}
 
         <div className="flex-1 min-w-0">
           <div className="text-sm font-medium truncate">{overlay.name}</div>
@@ -405,8 +447,10 @@ function PropInput({
       e.preventDefault();
       e.stopPropagation();
       if (actionCapturing) {
+        const shortcut = eventToShortcut(e);
+        if (!shortcut) return;
         const prefix = prop.type === "button" ? "__action__" : "__prop_toggle__";
-        store.setKeybind(e.key, `${prefix}:${overlay.id}:${prop.key}`);
+        store.setKeybind(shortcut, `${prefix}:${overlay.id}:${prop.key}`);
         setActionCapturing(false);
       }
     },
@@ -452,12 +496,12 @@ function PropInput({
           <div className="flex items-center gap-1">
             <input
               readOnly
-              value={actionCapturing ? "..." : actionBindKey ?? ""}
+              value={actionCapturing ? "..." : formatShortcut(actionBindKey ?? "")}
               placeholder="key"
               onFocus={() => setActionCapturing(true)}
               onBlur={() => setTimeout(() => setActionCapturing(false), 200)}
               onKeyDown={handleActionKeyCapture}
-              className="w-10 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 uppercase cursor-pointer"
+              className="w-14 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 cursor-pointer"
             />
             {actionBindKey && (
               <button
@@ -502,12 +546,12 @@ function PropInput({
           <div className="flex items-center gap-1">
             <input
               readOnly
-              value={actionCapturing ? "..." : actionBindKey ?? ""}
+              value={actionCapturing ? "..." : formatShortcut(actionBindKey ?? "")}
               placeholder="key"
               onFocus={() => setActionCapturing(true)}
               onBlur={() => setTimeout(() => setActionCapturing(false), 200)}
               onKeyDown={handleActionKeyCapture}
-              className="w-10 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 uppercase cursor-pointer"
+              className="w-14 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 cursor-pointer"
             />
             {actionBindKey && (
               <button
@@ -533,7 +577,9 @@ function TransitionKeybind({ state }: { state: AppState }) {
       e.preventDefault();
       e.stopPropagation();
       if (capturing) {
-        store.setKeybind(e.key, "__transition__");
+        const shortcut = eventToShortcut(e);
+        if (!shortcut) return;
+        store.setKeybind(shortcut, "__transition__");
         setCapturing(false);
       }
     },
@@ -545,12 +591,12 @@ function TransitionKeybind({ state }: { state: AppState }) {
       <span className="text-[10px] text-zinc-500">Key:</span>
       <input
         readOnly
-        value={capturing ? "..." : bindKey ?? ""}
+        value={capturing ? "..." : formatShortcut(bindKey ?? "")}
         placeholder="–"
         onFocus={() => setCapturing(true)}
         onBlur={() => setTimeout(() => setCapturing(false), 200)}
         onKeyDown={handleKeyCapture}
-        className="w-10 h-6 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 uppercase cursor-pointer"
+        className="w-14 h-6 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 cursor-pointer"
       />
       {bindKey && (
         <button

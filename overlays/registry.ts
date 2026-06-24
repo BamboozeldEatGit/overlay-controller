@@ -120,6 +120,21 @@ export const overlays: OverlayConfig[] = [
     import: () => import("./ScoreBoard"),
   },
   {
+    id: "PlayerNameCard",
+    name: "Player Name Card",
+    description: "Player name card overlay with jersey number and team logo",
+    position: "bottom-left",
+    priority: 40,
+    animation: { enter: 1200, leave: 350 },
+    props: [
+      { key: "firstName", label: "First Name", type: "string", default: "FIRSTNAME" },
+      { key: "lastName", label: "Last Name", type: "string", default: "LASTNAME" },
+      { key: "number", label: "Number", type: "string", default: "##" },
+      { key: "teamLogo", label: "Team Logo URL", type: "string", default: "/1v1%20logo%203.png" },
+    ],
+    import: () => import("./PlayerNameCard"),
+  },
+  {
     id: "FullScreenTitle",
     name: "Full Screen Title",
     description: "Full screen title card with background",
