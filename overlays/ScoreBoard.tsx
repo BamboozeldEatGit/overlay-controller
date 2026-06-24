@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
+import { SlotText } from "slot-text/react";
 import type { AnimationPhase } from "@/overlays/registry";
 
 interface ScoreBoardProps {
@@ -35,6 +36,12 @@ interface PlayerData {
   score: number;
   fouls: number;
   timeouts: number;
+  color: string;
+}
+
+interface CountdownData {
+  active: boolean;
+  seconds: number;
 }
 
 interface GameData {
@@ -44,6 +51,7 @@ interface GameData {
   clockFormatted: string;
   status: string;
   freeThrow: FreeThrowData;
+  countdown?: CountdownData;
   clockInterval?: boolean;
 }
 
@@ -51,21 +59,6 @@ function shortName(full: string): string {
   const parts = full.trim().split(/\s+/);
   const last = parts.length > 1 ? parts[parts.length - 1] : parts[0];
   return last.slice(0, 3).toUpperCase();
-}
-
-function lerp(from: number, to: number, t: number) {
-  return Math.round(from + (to - from) * t);
-}
-
-function animateValue(from: number, to: number, duration: number, onTick: (v: number) => void) {
-  const start = performance.now();
-  let frame = requestAnimationFrame(function tick(now) {
-    const t = Math.min((now - start) / duration, 1);
-    const eased = 1 - Math.pow(1 - t, 3);
-    onTick(lerp(from, to, eased));
-    if (t < 1) frame = requestAnimationFrame(tick);
-  });
-  return () => cancelAnimationFrame(frame);
 }
 
 const boldFont = { fontFamily: "'Helvetica Neue LT Pro BdEx'", fontWeight: 700 };
@@ -79,12 +72,12 @@ export default function ScoreBoard({
   awayTeam: propAwayTeam,
   homeScore: propHomeScore,
   awayScore: propAwayScore,
-  homeColor = "#0B2E9E",
-  awayColor = "#000000",
+  homeColor: propHomeColor,
+  awayColor: propAwayColor,
   quarter: propQuarter,
   gameClock: propGameClock,
   useApi = true,
-  apiUrl = "/api/game",
+  apiUrl: _apiUrl,
   replay = false,
 }: ScoreBoardProps) {
   const [apiData, setApiData] = useState<GameData | null>(null);
@@ -98,14 +91,17 @@ export default function ScoreBoard({
   const awayTeam = p2 ? shortName(p2.name) : (propAwayTeam ?? "AWAY");
   const targetHome = p1 ? p1.score : (propHomeScore ?? 0);
   const targetAway = p2 ? p2.score : (propAwayScore ?? 0);
-  const quarter = apiData ? `Q${apiData.quarter}` : (propQuarter ?? "Q1");
-  const gameClock = apiData ? apiData.clockFormatted.slice(0, 5) : (propGameClock ?? "12:00");
+  const homeColor = p1?.color ?? propHomeColor ?? "#0B2E9E";
+  const awayColor = p2?.color ?? propAwayColor ?? "#000000";
+  const isCountdown = apiData && apiData.status === "countdown" && apiData.countdown?.active;
+  const quarter = isCountdown ? "START" : (apiData ? `Q${apiData.quarter}` : (propQuarter ?? "Q1"));
+  const gameClock = isCountdown ? String(apiData!.countdown!.seconds) : (apiData ? apiData.clockFormatted.slice(0, 5) : (propGameClock ?? "12:00"));
   const freeThrow = apiData?.freeThrow;
   const isFreeThrow = freeThrow?.active ?? false;
 
   const fetchApi = useCallback(async () => {
     try {
-      const res = await fetch(apiUrl);
+      const res = await fetch("/api/game/delayed");
       if (!res.ok) return;
       const data: GameData = await res.json();
       const serialized = JSON.stringify(data);
@@ -115,7 +111,7 @@ export default function ScoreBoard({
         setApiKey((k) => k + 1);
       }
     } catch {}
-  }, [apiUrl]);
+  }, []);
 
   useEffect(() => {
     if (!useApi) return;
@@ -123,13 +119,6 @@ export default function ScoreBoard({
     const id = window.setInterval(fetchApi, 1000);
     return () => { if (id) clearInterval(id); };
   }, [useApi, fetchApi]);
-
-  const [displayHome, setDisplayHome] = useState(targetHome);
-  const [displayAway, setDisplayAway] = useState(targetAway);
-  const prevTK = useRef(transitionKey + apiKey);
-  const prevHomeRef = useRef(targetHome);
-  const prevAwayRef = useRef(targetAway);
-  const animCleanup = useRef<(() => void) | null>(null);
 
   const [resumed, setResumed] = useState(false);
   const prevStatusRef = useRef(apiData?.status);
@@ -143,56 +132,30 @@ export default function ScoreBoard({
     prevStatusRef.current = apiData?.status;
   }, [apiData?.status]);
 
-  const effectiveTK = transitionKey + apiKey;
-
-  useEffect(() => {
-    if (effectiveTK !== prevTK.current && prevTK.current !== 0) {
-      prevTK.current = effectiveTK;
-      animCleanup.current?.();
-      if (targetHome !== prevHomeRef.current) {
-        animCleanup.current = animateValue(prevHomeRef.current, targetHome, 400, setDisplayHome);
-      }
-      if (targetAway !== prevAwayRef.current) {
-        animCleanup.current = animateValue(prevAwayRef.current, targetAway, 400, setDisplayAway);
-      }
-    } else if (effectiveTK === 0 || (effectiveTK !== 0 && prevTK.current === 0)) {
-      setDisplayHome(targetHome);
-      setDisplayAway(targetAway);
-    }
-    prevHomeRef.current = targetHome;
-    prevAwayRef.current = targetAway;
-    return () => animCleanup.current?.();
-  }, [effectiveTK, targetHome, targetAway]);
-
   const [ftAnim, setFtAnim] = useState<"none" | "normal-out" | "ft-in" | "ft" | "ft-out" | "normal-in">("none");
   const prevFtRef = useRef(isFreeThrow);
-  const pendingFtEndRef = useRef(false);
 
   useEffect(() => {
     const was = prevFtRef.current;
     const is = isFreeThrow;
+    prevFtRef.current = is;
+    if (!is && was) {
+      // free throw just ended on the delayed timeline — hold 4s then exit
+      const hold = setTimeout(() => {
+        setFtAnim("ft-out");
+        const t1 = setTimeout(() => setFtAnim("normal-in"), 350);
+        const t2 = setTimeout(() => setFtAnim("none"), 700);
+        return () => { clearTimeout(t1); clearTimeout(t2); };
+      }, 4000);
+      return () => clearTimeout(hold);
+    }
     if (is && !was) {
-      pendingFtEndRef.current = false;
       setFtAnim("normal-out");
       const t1 = setTimeout(() => setFtAnim("ft-in"), 350);
       const t2 = setTimeout(() => setFtAnim("ft"), 700);
       return () => { clearTimeout(t1); clearTimeout(t2); };
     }
-    if (!is && was) {
-      pendingFtEndRef.current = true;
-    }
-    prevFtRef.current = is;
   }, [isFreeThrow]);
-
-  useEffect(() => {
-    if (pendingFtEndRef.current && apiData?.status === "running" && !isFreeThrow) {
-      pendingFtEndRef.current = false;
-      setFtAnim("ft-out");
-      const t1 = setTimeout(() => setFtAnim("normal-in"), 350);
-      const t2 = setTimeout(() => setFtAnim("none"), 700);
-      return () => { clearTimeout(t1); clearTimeout(t2); };
-    }
-  }, [apiData?.status, isFreeThrow]);
 
   const showNormal = ftAnim === "none" || ftAnim === "normal-out" || ftAnim === "normal-in";
   const showFt = ftAnim === "ft" || ftAnim === "ft-in" || ftAnim === "ft-out";
@@ -239,9 +202,7 @@ export default function ScoreBoard({
                     className="flex items-center justify-center shrink-0 bg-white"
                     style={{ width: "clamp(56px,8.3vw,90px)", height: "clamp(56px,8.3vw,90px)" }}
                   >
-                    <span className="text-black leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont }}>
-                      {displayHome}
-                    </span>
+                    <SlotText text={String(targetHome)} className="text-black leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont }} />
                   </div>
                 </div>
 
@@ -262,9 +223,7 @@ export default function ScoreBoard({
                     className="flex items-center justify-center shrink-0 bg-white"
                     style={{ width: "clamp(56px,8.3vw,90px)", height: "clamp(56px,8.3vw,90px)" }}
                   >
-                    <span className="text-black leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont }}>
-                      {displayAway}
-                    </span>
+                    <SlotText text={String(targetAway)} className="text-black leading-none" style={{ fontSize: "clamp(28px,4.4vw,48px)", ...boldFont }} />
                   </div>
                 </div>
               </div>
@@ -310,7 +269,8 @@ export default function ScoreBoard({
                       height: "clamp(28px,4.2vw,45px)",
                       padding: "0 clamp(6px,0.8vw,12px)",
                       background: "#F4D161",
-                      animation: "pauseSlideIn 0.35s ease-out both",
+                      transformOrigin: "left center",
+                      animation: "pausedSwivelIn 0.4s ease-out both",
                     }}
                   >
                     <span style={{ fontSize: "clamp(8px,1.1vw,12px)", letterSpacing: "0.05em", color: "#000", ...boldFont }}>
@@ -424,6 +384,7 @@ export default function ScoreBoard({
         dangerouslySetInnerHTML={{
           __html:
             "@keyframes pauseSlideIn{from{opacity:0;transform:translateX(12px) scale(0.9)}to{opacity:1;transform:translateX(0) scale(1)}}" +
+            "@keyframes pausedSwivelIn{from{opacity:0;transform:perspective(300px) rotateY(-90deg)}to{opacity:1;transform:perspective(300px) rotateY(0)}}" +
             "@keyframes ftOut{from{filter:blur(0);opacity:1;transform:translateY(0)}to{filter:blur(4px);opacity:0;transform:translateY(20px)}}" +
             "@keyframes ftIn{from{filter:blur(4px);opacity:0;transform:translateY(-20px)}to{filter:blur(0);opacity:1;transform:translateY(0)}}",
         }}

@@ -20,18 +20,19 @@ export default function GameTimer({
   startQuarter: propStartQuarter,
   startTime: propStartTime,
   useApi = true,
-  apiUrl = "/api/game",
+  apiUrl: _apiUrl,
   showReplay = false,
 }: GameTimerProps) {
   const [apiData, setApiData] = useState<any>(null);
   const prevApiRef = useRef<string>("");
 
-  const quarter = apiData ? `Q${apiData.quarter}` : (propStartQuarter ?? "Start");
-  const clock = apiData ? apiData.clockFormatted.slice(0, 5) : (propStartTime ?? "9:34");
+  const isCountdown = apiData && apiData.status === "countdown" && apiData.countdown?.active;
+  const quarter = isCountdown && apiData ? "START" : (apiData ? `Q${apiData.quarter}` : (propStartQuarter ?? "Start"));
+  const clock = isCountdown && apiData ? String(apiData.countdown.seconds) : (apiData ? apiData.clockFormatted.slice(0, 5) : (propStartTime ?? "9:34"));
 
   const fetchApi = useCallback(async () => {
     try {
-      const res = await fetch(apiUrl);
+      const res = await fetch("/api/game/delayed");
       if (!res.ok) return;
       const data = await res.json();
       const s = JSON.stringify({ quarter: data.quarter, clockFormatted: data.clockFormatted });
@@ -40,7 +41,7 @@ export default function GameTimer({
         setApiData(data);
       }
     } catch {}
-  }, [apiUrl]);
+  }, []);
 
   useEffect(() => {
     if (!useApi) return;
