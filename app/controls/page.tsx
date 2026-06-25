@@ -16,7 +16,12 @@ const serverSnapshot: AppState = {
   liveOverlayProps: {},
   inputOverlayConfigs: {},
   vmixActiveInputKey: null,
+  obsActiveSceneUuid: null,
   previousLiveOverlayProps: {},
+  broadcastMode: "vmix",
+  obsUrl: "ws://localhost:4455",
+  obsPassword: "",
+  obsConnected: false,
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -92,6 +97,11 @@ export default function Controls() {
 
   useEffect(() => {
     async function connect() {
+      const mode = store.getState().broadcastMode;
+      if (mode === "obs") {
+        setStatus(store.getState().obsConnected ? "connected" : "disconnected");
+        return;
+      }
       try {
         const res = await fetch("/api/vmix");
         if (!res.ok) throw new Error("Not OK");
@@ -164,8 +174,9 @@ export default function Controls() {
           />
           <a href="/" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Dashboard</a>
           <span className="text-sm text-zinc-100">Controls</span>
-          <a href="/inputs" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Inputs</a>
+          <a href="/inputs" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">{state.broadcastMode === "obs" ? "Scenes" : "Inputs"}</a>
           <a href="/streamout" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Stream Output &rarr;</a>
+          <a href="/settings" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Settings</a>
         </div>
       </header>
 

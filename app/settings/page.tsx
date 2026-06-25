@@ -1,0 +1,120 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+import { store, type AppState } from "@/lib/store";
+import { overlays } from "@/overlays/registry";
+
+const subscribe = (cb: () => void) => store.subscribe(cb);
+const getSnapshot = () => store.getState();
+const serverSnapshot: AppState = {
+  preview: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
+  live: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
+  keybinds: {},
+  previewOverlayProps: {},
+  liveOverlayProps: {},
+  inputOverlayConfigs: {},
+  vmixActiveInputKey: null,
+  obsActiveSceneUuid: null,
+  previousLiveOverlayProps: {},
+  broadcastMode: "vmix",
+  obsUrl: "ws://localhost:4455",
+  obsPassword: "",
+  obsConnected: false,
+};
+const getServerSnapshot = () => serverSnapshot;
+
+export default function SettingsPage() {
+  const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+
+  return (
+    <div className="flex flex-col h-full bg-zinc-950 text-zinc-100">
+      <header className="flex items-center justify-between px-4 h-12 border-b border-zinc-800 bg-zinc-900 shrink-0">
+        <div className="flex items-center gap-4">
+          <a href="/" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Dashboard</a>
+          <a href="/controls" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Controls</a>
+          <a href="/inputs" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Inputs</a>
+          <a href="/streamout" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Stream Output &rarr;</a>
+          <span className="text-sm text-zinc-100">Settings</span>
+        </div>
+      </header>
+
+      <main className="flex-1 overflow-y-auto p-6 max-w-2xl">
+        <h1 className="text-xl font-semibold mb-6">Settings</h1>
+
+        <section className="mb-8">
+          <h2 className="text-sm font-medium text-zinc-300 mb-3">Broadcast Software</h2>
+
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-sm font-medium">Mode</div>
+                <div className="text-xs text-zinc-500 mt-0.5">
+                  {state.broadcastMode === "vmix"
+                    ? "Use vMix API for input/scene detection"
+                    : "Use OBS WebSocket for scene detection"}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className={`text-xs ${state.broadcastMode === "vmix" ? "text-zinc-100 font-medium" : "text-zinc-500"}`}>vMix</span>
+                <button
+                  onClick={() => store.setBroadcastMode(state.broadcastMode === "vmix" ? "obs" : "vmix")}
+                  className={`w-10 h-5 rounded-full transition-colors relative ${
+                    state.broadcastMode === "obs" ? "bg-emerald-600" : "bg-zinc-700"
+                  }`}
+                >
+                  <div
+                    className={`w-4 h-4 rounded-full bg-white absolute top-0.5 transition-transform ${
+                      state.broadcastMode === "obs" ? "translate-x-5" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+                <span className={`text-xs ${state.broadcastMode === "obs" ? "text-zinc-100 font-medium" : "text-zinc-500"}`}>OBS</span>
+              </div>
+            </div>
+
+            {state.broadcastMode === "obs" && (
+              <>
+                <div className="border-t border-zinc-800 pt-4 space-y-3">
+                  <div>
+                    <label className="text-xs text-zinc-500 block mb-1">WebSocket URL</label>
+                    <input
+                      type="text"
+                      value={state.obsUrl}
+                      onChange={(e) => store.setObsUrl(e.target.value)}
+                      placeholder="ws://localhost:4455"
+                      className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-3 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-zinc-500 block mb-1">Password</label>
+                    <input
+                      type="password"
+                      value={state.obsPassword}
+                      onChange={(e) => store.setObsPassword(e.target.value)}
+                      placeholder="OBS WebSocket password"
+                      className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-3 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+                    />
+                    <div className="text-[10px] text-zinc-600 mt-1">Leave blank if no password is set in OBS.</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className={`w-2 h-2 rounded-full ${state.obsConnected ? "bg-green-500" : "bg-red-500"}`} />
+                    <span className="text-xs text-zinc-500">{state.obsConnected ? "Connected" : "Disconnected"}</span>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+
+        <section className="mb-8">
+          <h2 className="text-sm font-medium text-zinc-300 mb-3">About</h2>
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-500 space-y-2">
+            <p>In vMix mode, the app polls the vMix API to detect the active input and apply per-input overlay configurations.</p>
+            <p>In OBS mode, the app connects to the OBS WebSocket server to detect scene changes and apply per-scene overlay configurations. Make sure OBS WebSocket is enabled in OBS (Tools &rarr; WebSocket Server Settings).</p>
+            <p>Per-scene overlay configs are set up on the Inputs/Scenes page. Each scene can have its own combination of overlays, props, and auto-apply settings.</p>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

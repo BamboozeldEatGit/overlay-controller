@@ -5,6 +5,7 @@ import { overlays, overlayImports } from "@/overlays/registry";
 import type { AnimationPhase } from "@/overlays/registry";
 import { store, type AppState, type InputOverlayConfig } from "@/lib/store";
 import { fetchVmixState } from "@/lib/vmix";
+import { ObsWebSocketClient } from "@/lib/obs";
 
 interface OverlayState {
   id: string;
@@ -35,7 +36,12 @@ const serverSnapshot: AppState = {
   liveOverlayProps: {},
   inputOverlayConfigs: {},
   vmixActiveInputKey: null,
+  obsActiveSceneUuid: null,
   previousLiveOverlayProps: {},
+  broadcastMode: "vmix",
+  obsUrl: "ws://localhost:4455",
+  obsPassword: "",
+  obsConnected: false,
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -49,10 +55,6 @@ function computeEffectiveOverlays(
   for (const master of masterLive) {
     const entry = config?.overlays?.[master.id];
     if (isActive) {
-      // Active input: show config overlays, plus any overlay manually
-      // toggled from the controls page (master state). The fallback
-      // only fires for explicitly-enabled overlays because the default
-      // `enabled` is now `false`.
       if (entry?.enabled) {
         result.push({
           id: master.id,
@@ -71,7 +73,6 @@ function computeEffectiveOverlays(
         });
       }
     } else {
-      // Inactive input: show only what config enables
       if (master.enabled && entry?.enabled) {
         result.push({
           id: master.id,
@@ -156,16 +157,13 @@ export default function InputStreamOutPage({
   params: Promise<{ inputNumber: string }>;
 }) {
   const { inputNumber } = use(params);
-  const num = parseInt(inputNumber, 10);
   const storeState = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   const [inputKey, setInputKey] = useState<string | null>(null);
   const [renderQueue, setRenderQueue] = useState<AnimOverlay[]>([]);
   const [transitionKeys, setTransitionKeys] = useState<Record<string, number>>({});
   const [showInputSpecific, setShowInputSpecific] = useState(false);
-  // During a transition, common overlays keep their old props until delay elapses
   const [transitionProps, setTransitionProps] = useState<Record<string, Record<string, any>> | null>(null);
-  // Forces a fresh effectiveState recompute 0.5s after any transition to sync props on inactive pages
   const [syncTick, setSyncTick] = useState(0);
 
   const bgSet = useRef(false);
@@ -175,6 +173,7 @@ export default function InputStreamOutPage({
   const prevActiveRef = useRef(false);
   const isFirstActivation = useRef(true);
   const animInitDone = useRef(false);
+
   useEffect(() => {
     if (!bgSet.current) {
       document.body.style.background = "transparent";
@@ -188,8 +187,25 @@ export default function InputStreamOutPage({
     let interval: ReturnType<typeof setInterval>;
 
     async function resolve() {
+      const mode = store.getState().broadcastMode;
+      if (mode === "obs") {
+        const { obsUrl, obsPassword } = store.getState();
+        const client = new ObsWebSocketClient(obsUrl, obsPassword);
+        try {
+          await client.connect();
+          const scenes = await client.getSceneList();
+          const decoded = decodeURIComponent(inputNumber);
+          const scene = scenes.find((s) => s.sceneName === decoded);
+          if (mounted) setInputKey(scene?.sceneUuid ?? null);
+          client.disconnect();
+        } catch {
+          if (mounted) setInputKey(null);
+        }
+        return;
+      }
       try {
         const vmix = await fetchVmixState();
+        const num = parseInt(inputNumber, 10);
         const input = vmix.inputs.find((i) => i.number === num);
         if (mounted) setInputKey(input?.key ?? null);
       } catch {
@@ -203,21 +219,18 @@ export default function InputStreamOutPage({
       mounted = false;
       clearInterval(interval);
     };
-  }, [num]);
+  }, [inputNumber]);
 
-  const isActive = inputKey !== null && storeState.vmixActiveInputKey === inputKey;
+  const activeKey = storeState.broadcastMode === "obs" ? storeState.obsActiveSceneUuid : storeState.vmixActiveInputKey;
+  const isActive = inputKey !== null && activeKey === inputKey;
 
-  // 0.5s after any live state change, force a fresh props sync on all pages (active or inactive)
   useEffect(() => {
     const timer = setTimeout(() => setSyncTick((t) => t + 1), 500);
     return () => clearTimeout(timer);
   }, [storeState.live, storeState.liveOverlayProps, inputKey]);
 
-  // On transition to active: freeze old master liveOverlayProps, delay new props + input-specific
   useEffect(() => {
     if (isActive && !prevActiveRef.current) {
-      // Capture the previousLiveOverlayProps — a snapshot of liveOverlayProps
-      // taken at the moment vmixActiveInputKey changed (before config apply runs)
       setTransitionProps(storeState.previousLiveOverlayProps);
 
       if (isFirstActivation.current) {
@@ -273,9 +286,7 @@ export default function InputStreamOutPage({
       config,
     );
 
-    // Common overlays (master-enabled + in config) show on ALL stream outs, active or not
     const common = effective.filter((o) => !o.isInputSpecific);
-    // Input-specific overlays only show when input is active AND delay has elapsed
     const specific = isActive && showInputSpecific
       ? effective.filter((o) => o.isInputSpecific)
       : [];
@@ -289,7 +300,6 @@ export default function InputStreamOutPage({
       offsetY: o.offsetY,
     }));
 
-    // During transition, only freeze props for overlays that opt in (retainPropsDuringTransition)
     const props: Record<string, Record<string, any>> = {};
     for (const o of toShow) {
       const overlayCfg = overlays.find((c) => c.id === o.id);

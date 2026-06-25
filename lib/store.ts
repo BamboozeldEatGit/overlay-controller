@@ -35,8 +35,18 @@ export interface AppState {
   disableAnimation?: boolean;
   /** The currently active vMix input key (polled by auto-apply hook) */
   vmixActiveInputKey: string | null;
-  /** Snapshot of liveOverlayProps taken at the moment vmixActiveInputKey last changed (before config apply) */
+  /** The currently active OBS scene UUID (tracked by OBS auto-apply) */
+  obsActiveSceneUuid: string | null;
+  /** Snapshot of liveOverlayProps taken at the moment active key last changed (before config apply) */
   previousLiveOverlayProps: Record<string, Record<string, any>>;
+  /** Which broadcast software mode is active */
+  broadcastMode: "vmix" | "obs";
+  /** OBS WebSocket URL */
+  obsUrl: string;
+  /** OBS WebSocket password */
+  obsPassword: string;
+  /** Whether OBS WebSocket is connected */
+  obsConnected: boolean;
 }
 
 const STORAGE_KEY = "vmix-ov-state-v2";
@@ -87,7 +97,12 @@ const defaultState: AppState = {
   liveOverlayProps: JSON.parse(JSON.stringify(defaults)),
   inputOverlayConfigs: {},
   vmixActiveInputKey: null,
+  obsActiveSceneUuid: null,
   previousLiveOverlayProps: JSON.parse(JSON.stringify(defaults)),
+  broadcastMode: "vmix",
+  obsUrl: "ws://localhost:4455",
+  obsPassword: "",
+  obsConnected: false,
 };
 
 function createStore() {
@@ -112,7 +127,12 @@ function createStore() {
         liveOverlayProps: parsed.liveOverlayProps ? mergeOverlayProps(parsed.liveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
         inputOverlayConfigs: parsed.inputOverlayConfigs ?? {},
         vmixActiveInputKey: parsed.vmixActiveInputKey ?? null,
+        obsActiveSceneUuid: parsed.obsActiveSceneUuid ?? null,
         previousLiveOverlayProps: parsed.previousLiveOverlayProps ? mergeOverlayProps(parsed.previousLiveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
+        broadcastMode: parsed.broadcastMode ?? "vmix",
+        obsUrl: parsed.obsUrl ?? "ws://localhost:4455",
+        obsPassword: parsed.obsPassword ?? "",
+        obsConnected: parsed.obsConnected ?? false,
       };
     } else {
       state = JSON.parse(JSON.stringify(defaultState));
@@ -244,12 +264,33 @@ function createStore() {
     transitionToLive("input", false);
   }
 
-  function setVmixActiveInputKey(key: string | null) {
+  function setBroadcastActiveKey(key: string | null) {
     state = {
       ...state,
-      vmixActiveInputKey: key,
+      vmixActiveInputKey: state.broadcastMode === "vmix" ? key : state.vmixActiveInputKey,
+      obsActiveSceneUuid: state.broadcastMode === "obs" ? key : state.obsActiveSceneUuid,
       previousLiveOverlayProps: JSON.parse(JSON.stringify(state.liveOverlayProps)),
     };
+    emit();
+  }
+
+  function setBroadcastMode(mode: "vmix" | "obs") {
+    state = { ...state, broadcastMode: mode };
+    emit();
+  }
+
+  function setObsUrl(url: string) {
+    state = { ...state, obsUrl: url };
+    emit();
+  }
+
+  function setObsPassword(password: string) {
+    state = { ...state, obsPassword: password };
+    emit();
+  }
+
+  function setObsConnected(connected: boolean) {
+    state = { ...state, obsConnected: connected };
     emit();
   }
 
@@ -274,7 +315,11 @@ function createStore() {
     setOverlayProp,
     setInputOverlayConfig,
     applyInputOverlayConfig,
-    setVmixActiveInputKey,
+    setBroadcastActiveKey,
+    setBroadcastMode,
+    setObsUrl,
+    setObsPassword,
+    setObsConnected,
   };
 }
 

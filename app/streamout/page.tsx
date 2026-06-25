@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef, useSyncExternalStore } from "react";
 import { overlays, overlayImports, type AnimationPhase } from "@/overlays/registry";
-import { useVmixAutoApply } from "@/lib/useVmixAutoApply";
+import { useBroadcastAutoApply } from "@/lib/useBroadcastAutoApply";
 import { store, type AppState } from "@/lib/store";
 
 const STORAGE_KEY = "vmix-ov-state-v2";
@@ -28,7 +28,12 @@ const serverSnapshot: AppState = {
   liveOverlayProps: {},
   inputOverlayConfigs: {},
   vmixActiveInputKey: null,
+  obsActiveSceneUuid: null,
   previousLiveOverlayProps: {},
+  broadcastMode: "vmix",
+  obsUrl: "ws://localhost:4455",
+  obsPassword: "",
+  obsConnected: false,
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -77,7 +82,7 @@ function OverlayAnim({ phase, offsetX, offsetY, zIndex, children }: {
 }
 
 export default function StreamOut() {
-  useVmixAutoApply();
+  useBroadcastAutoApply();
   const storeState = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const [live, setLive] = useState<OverlayState[]>(() => {
     return storeState.live.map((s) => ({ id: s.id, enabled: s.enabled, offsetX: s.offsetX, offsetY: s.offsetY }));

@@ -1,9 +1,21 @@
 "use client";
 
-import { useEffect, useState, useCallback, useSyncExternalStore, useRef } from "react";
+import { useEffect, useState, useCallback, useSyncExternalStore } from "react";
 import { store, type AppState, type InputOverlayConfig } from "@/lib/store";
-import { overlays, overlayMap } from "@/overlays/registry";
+import { overlays } from "@/overlays/registry";
 import { fetchVmixState, type VmixInput } from "@/lib/vmix";
+import { ObsWebSocketClient, type ObsScene } from "@/lib/obs";
+
+type BroadcastItem = {
+  key: string;
+  label: string;
+  subtitle: string;
+  number?: number;
+  isLive: boolean;
+  hasConfig: boolean;
+  soHref: string;
+  identifier: string;
+};
 
 const subscribe = (cb: () => void) => store.subscribe(cb);
 const getSnapshot = () => store.getState();
@@ -15,27 +27,64 @@ const serverSnapshot: AppState = {
   liveOverlayProps: {},
   inputOverlayConfigs: {},
   vmixActiveInputKey: null,
+  obsActiveSceneUuid: null,
   previousLiveOverlayProps: {},
+  broadcastMode: "vmix",
+  obsUrl: "ws://localhost:4455",
+  obsPassword: "",
+  obsConnected: false,
 };
 const getServerSnapshot = () => serverSnapshot;
 
-export default function InputsPage() {
+export default function ScenesInputsPage() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const [vmixInputs, setVmixInputs] = useState<VmixInput[]>([]);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [items, setItems] = useState<BroadcastItem[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [status, setStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
+  const isObs = state.broadcastMode === "obs";
 
   const refresh = useCallback(async () => {
+    if (isObs) {
+      const { obsUrl, obsPassword } = store.getState();
+      const client = new ObsWebSocketClient(obsUrl, obsPassword);
+      try {
+        await client.connect();
+        const scenes = await client.getSceneList();
+        const program = await client.getCurrentProgramScene();
+        const programUuid = program?.sceneUuid ?? null;
+        setItems(scenes.map((s: ObsScene) => ({
+          key: s.sceneUuid,
+          label: s.sceneName,
+          subtitle: "Scene",
+          isLive: s.sceneUuid === programUuid,
+          hasConfig: !!state.inputOverlayConfigs[s.sceneUuid],
+          soHref: `/${encodeURIComponent(s.sceneName)}`,
+          identifier: s.sceneName,
+        })));
+        setStatus("connected");
+        client.disconnect();
+      } catch {
+        setStatus("disconnected");
+      }
+      return;
+    }
     try {
       const vmix = await fetchVmixState();
-      setVmixInputs(vmix.inputs);
-      setActiveKey(vmix.activeInputKey);
+      setItems(vmix.inputs.map((i: VmixInput) => ({
+        key: i.key,
+        label: i.title,
+        subtitle: i.type,
+        number: i.number,
+        isLive: i.key === vmix.activeInputKey,
+        hasConfig: !!state.inputOverlayConfigs[i.key],
+        soHref: `/${i.number}`,
+        identifier: String(i.number),
+      })));
       setStatus("connected");
     } catch {
       setStatus("disconnected");
     }
-  }, []);
+  }, [isObs, state.inputOverlayConfigs]);
 
   useEffect(() => {
     refresh();
@@ -43,7 +92,7 @@ export default function InputsPage() {
     return () => clearInterval(interval);
   }, [refresh]);
 
-  const selectedInput = vmixInputs.find((i) => i.key === selectedKey) ?? null;
+  const selectedItem = items.find((i) => i.key === selectedKey) ?? null;
   const config: InputOverlayConfig | undefined = selectedKey
     ? state.inputOverlayConfigs[selectedKey]
     : undefined;
@@ -63,70 +112,70 @@ export default function InputsPage() {
           <div className={`w-2.5 h-2.5 rounded-full ${status === "connected" ? "bg-green-500" : status === "connecting" ? "bg-yellow-500" : "bg-red-500"}`} />
           <a href="/" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Dashboard</a>
           <a href="/controls" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Controls</a>
-          <span className="text-sm text-zinc-100">Inputs</span>
+          <span className="text-sm text-zinc-100">{isObs ? "Scenes" : "Inputs"}</span>
           <a href="/streamout" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Stream Output &rarr;</a>
+          <a href="/settings" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Settings</a>
         </div>
       </header>
 
       <main className="flex-1 flex min-h-0">
         <div className="w-80 border-r border-zinc-800 overflow-y-auto shrink-0">
           <div className="p-3 text-xs text-zinc-500 font-medium border-b border-zinc-800">
-            vMix Inputs ({vmixInputs.length})
+            {isObs ? "OBS Scenes" : "vMix Inputs"} ({items.length})
           </div>
-          {vmixInputs.map((input) => {
-            const hasConfig = !!state.inputOverlayConfigs[input.key];
-            return (
-              <button
-                key={input.key}
-                onClick={() => setSelectedKey(input.key === selectedKey ? null : input.key)}
-                className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs transition-colors border-b border-zinc-800/50 hover:bg-zinc-800 ${
-                  input.key === selectedKey ? "bg-zinc-800" : ""
-                }`}
+          {items.map((item) => (
+            <button
+              key={item.key}
+              onClick={() => setSelectedKey(item.key === selectedKey ? null : item.key)}
+              className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs transition-colors border-b border-zinc-800/50 hover:bg-zinc-800 ${
+                item.key === selectedKey ? "bg-zinc-800" : ""
+              }`}
+            >
+              <div className={`w-2 h-2 rounded-full shrink-0 ${item.isLive ? "bg-green-500" : "bg-zinc-700"}`} />
+              {item.number != null && (
+                <span className="text-zinc-500 w-6 shrink-0">#{item.number}</span>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-zinc-200">{item.label}</div>
+                <div className="text-zinc-600 truncate">{item.subtitle}</div>
+              </div>
+              {item.isLive && (
+                <span className="text-[9px] px-1 py-0.5 rounded bg-green-900/50 text-green-400 shrink-0">LIVE</span>
+              )}
+              {item.hasConfig && (
+                <span className="text-[9px] px-1 py-0.5 rounded bg-amber-900/50 text-amber-400 shrink-0">CFG</span>
+              )}
+              <a
+                href={item.soHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 shrink-0 transition-colors"
+                title={`Open this ${isObs ? "scene" : "input"}'s stream output in a new tab`}
               >
-                <div className={`w-2 h-2 rounded-full shrink-0 ${input.key === activeKey ? "bg-green-500" : "bg-zinc-700"}`} />
-                <span className="text-zinc-500 w-6 shrink-0">#{input.number}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-zinc-200">{input.title}</div>
-                  <div className="text-zinc-600 truncate">{input.type}</div>
-                </div>
-                {input.key === activeKey && (
-                  <span className="text-[9px] px-1 py-0.5 rounded bg-green-900/50 text-green-400 shrink-0">LIVE</span>
-                )}
-                {hasConfig && (
-                  <span className="text-[9px] px-1 py-0.5 rounded bg-amber-900/50 text-amber-400 shrink-0">CFG</span>
-                )}
-                <a
-                  href={`/${input.number}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 shrink-0 transition-colors"
-                  title="Open this input's stream output in a new tab"
-                >
-                  SO
-                </a>
-              </button>
-            );
-          })}
-          {vmixInputs.length === 0 && status === "connected" && (
-            <div className="p-3 text-xs text-zinc-600">No inputs found</div>
+                SO
+              </a>
+            </button>
+          ))}
+          {items.length === 0 && status === "connected" && (
+            <div className="p-3 text-xs text-zinc-600">{isObs ? "No scenes found" : "No inputs found"}</div>
           )}
           {status === "disconnected" && (
-            <div className="p-3 text-xs text-red-500">vMix not connected</div>
+            <div className="p-3 text-xs text-red-500">{isObs ? "OBS not connected" : "vMix not connected"}</div>
           )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-4">
-          {!selectedInput && (
+          {!selectedItem && (
             <div className="flex items-center justify-center h-full text-zinc-600 text-sm">
-              Select a vMix input to configure overlays
+              {isObs ? "Select an OBS scene to configure overlays" : "Select a vMix input to configure overlays"}
             </div>
           )}
-          {selectedInput && (
+          {selectedItem && (
             <div>
                 <div className="flex items-center justify-between mb-4">
                   <div>
-                    <h2 className="text-lg font-semibold">{selectedInput.title}</h2>
-                    <p className="text-xs text-zinc-500">#{selectedInput.number} &middot; {selectedInput.type}{selectedInput.key === activeKey ? " &middot; LIVE" : ""}</p>
+                    <h2 className="text-lg font-semibold">{selectedItem.label}</h2>
+                    <p className="text-xs text-zinc-500">{selectedItem.subtitle}{selectedItem.isLive ? " &middot; LIVE" : ""}</p>
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="flex items-center gap-2">
