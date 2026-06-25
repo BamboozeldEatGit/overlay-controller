@@ -18,14 +18,6 @@ interface AnimOverlay extends OverlayState {
   phase: AnimationPhase;
 }
 
-interface EffectiveOverlay {
-  id: string;
-  offsetX: number;
-  offsetY: number;
-  props: Record<string, any>;
-  isInputSpecific: boolean;
-}
-
 const subscribe = (cb: () => void) => store.subscribe(cb);
 const getSnapshot = () => store.getState();
 const serverSnapshot: AppState = {
@@ -44,56 +36,6 @@ const serverSnapshot: AppState = {
   obsConnected: false,
 };
 const getServerSnapshot = () => serverSnapshot;
-
-function computeEffectiveOverlays(
-  isActive: boolean,
-  masterLive: AppState["live"],
-  masterProps: AppState["liveOverlayProps"],
-  config: InputOverlayConfig | undefined,
-): EffectiveOverlay[] {
-  const result: EffectiveOverlay[] = [];
-  for (const master of masterLive) {
-    const entry = config?.overlays?.[master.id];
-    if (isActive) {
-      if (entry?.enabled) {
-        result.push({
-          id: master.id,
-          offsetX: master.enabled ? master.offsetX : 0,
-          offsetY: master.enabled ? master.offsetY : 0,
-          props: { ...(entry.props ?? {}), ...(masterProps[master.id] ?? {}) },
-          isInputSpecific: !master.enabled,
-        });
-      } else if (master.enabled) {
-        result.push({
-          id: master.id,
-          offsetX: master.offsetX,
-          offsetY: master.offsetY,
-          props: { ...(masterProps[master.id] ?? {}) },
-          isInputSpecific: false,
-        });
-      }
-    } else {
-      if (master.enabled && entry?.enabled) {
-        result.push({
-          id: master.id,
-          offsetX: master.offsetX,
-          offsetY: master.offsetY,
-          props: { ...(entry.props ?? {}), ...(masterProps[master.id] ?? {}) },
-          isInputSpecific: false,
-        });
-      } else if (entry?.enabled) {
-        result.push({
-          id: master.id,
-          offsetX: 0,
-          offsetY: 0,
-          props: { ...(entry.props ?? {}), ...(masterProps[master.id] ?? {}) },
-          isInputSpecific: true,
-        });
-      }
-    }
-  }
-  return result;
-}
 
 function OverlayAnim({ phase, offsetX, offsetY, zIndex, children }: {
   phase: AnimationPhase;
@@ -164,7 +106,6 @@ export default function InputStreamOutPage({
   const [transitionKeys, setTransitionKeys] = useState<Record<string, number>>({});
   const [showInputSpecific, setShowInputSpecific] = useState(false);
   const [transitionProps, setTransitionProps] = useState<Record<string, Record<string, any>> | null>(null);
-  const [syncTick, setSyncTick] = useState(0);
 
   const bgSet = useRef(false);
   const prevIdsRef = useRef<string[]>([]);
@@ -194,10 +135,10 @@ export default function InputStreamOutPage({
         try {
           await client.connect();
           const scenes = await client.getSceneList();
-          const decoded = decodeURIComponent(inputNumber);
-          const scene = scenes.find((s) => s.sceneName === decoded);
-          if (mounted) setInputKey(scene?.sceneUuid ?? null);
           client.disconnect();
+          const num = parseInt(inputNumber, 10);
+          const scene = scenes[num - 1];
+          if (mounted) setInputKey(scene?.sceneUuid ?? null);
         } catch {
           if (mounted) setInputKey(null);
         }
@@ -225,31 +166,23 @@ export default function InputStreamOutPage({
   const isActive = inputKey !== null && activeKey === inputKey;
 
   useEffect(() => {
-    const timer = setTimeout(() => setSyncTick((t) => t + 1), 500);
-    return () => clearTimeout(timer);
-  }, [storeState.live, storeState.liveOverlayProps, inputKey]);
-
-  useEffect(() => {
     if (isActive && !prevActiveRef.current) {
       setTransitionProps(storeState.previousLiveOverlayProps);
 
       if (isFirstActivation.current) {
         isFirstActivation.current = false;
-        setTransitionProps(null);
         setShowInputSpecific(true);
       } else {
         const config = inputKey ? storeState.inputOverlayConfigs[inputKey] : undefined;
         const delay = config?.transitionDelay ?? 0;
-        setShowInputSpecific(false);
         if (delay > 0) {
+          setShowInputSpecific(false);
           timerRef.current = setTimeout(() => {
             setShowInputSpecific(true);
-            setTransitionProps(null);
             timerRef.current = null;
           }, delay);
         } else {
           setShowInputSpecific(true);
-          setTransitionProps(null);
         }
       }
       prevActiveRef.current = true;
@@ -274,48 +207,37 @@ export default function InputStreamOutPage({
   }, [isActive, inputKey, storeState.inputOverlayConfigs, storeState.previousLiveOverlayProps]);
 
   const effectiveState = useMemo(() => {
-    if (!inputKey) {
-      return { live: [] as OverlayState[], props: {} as Record<string, Record<string, any>> };
-    }
+    if (!inputKey) return { live: [] as OverlayState[], props: {} as Record<string, Record<string, any>> };
 
     const config = storeState.inputOverlayConfigs[inputKey];
-    const effective = computeEffectiveOverlays(
-      isActive,
-      storeState.live,
-      storeState.liveOverlayProps,
-      config,
-    );
+    const result: { id: string; offsetX: number; offsetY: number }[] = [];
 
-    const common = effective.filter((o) => !o.isInputSpecific);
-    const specific = isActive && showInputSpecific
-      ? effective.filter((o) => o.isInputSpecific)
-      : [];
+    for (const master of storeState.live) {
+      const entry = config?.overlays?.[master.id];
+      const configHides = entry?.enabled === false;
 
-    const toShow = [...common, ...specific];
+      if (configHides) continue;
 
-    const live: OverlayState[] = toShow.map((o) => ({
-      id: o.id,
-      enabled: true,
-      offsetX: o.offsetX,
-      offsetY: o.offsetY,
-    }));
+      if (master.enabled) {
+        result.push({ id: master.id, offsetX: master.offsetX, offsetY: master.offsetY });
+      }
+    }
+
+    const live: OverlayState[] = result.map((s) => ({ id: s.id, enabled: true, offsetX: s.offsetX, offsetY: s.offsetY }));
 
     const props: Record<string, Record<string, any>> = {};
-    for (const o of toShow) {
-      const overlayCfg = overlays.find((c) => c.id === o.id);
-      if (
-        transitionProps &&
-        transitionProps[o.id] &&
-        overlayCfg?.retainPropsDuringTransition
-      ) {
-        props[o.id] = transitionProps[o.id];
+    for (const s of result) {
+      const entry = config?.overlays?.[s.id];
+      const configShows = entry?.enabled === true;
+      if (isActive && configShows && showInputSpecific && entry?.props) {
+        props[s.id] = { ...entry.props, ...(storeState.liveOverlayProps[s.id] ?? {}) };
       } else {
-        props[o.id] = o.props;
+        props[s.id] = { ...(storeState.liveOverlayProps[s.id] ?? {}) };
       }
     }
 
     return { live, props };
-  }, [isActive, showInputSpecific, transitionProps, syncTick, inputKey, storeState.live, storeState.liveOverlayProps, storeState.inputOverlayConfigs]);
+  }, [isActive, showInputSpecific, inputKey, storeState.live, storeState.liveOverlayProps, storeState.inputOverlayConfigs]);
 
   const live = effectiveState.live;
   const liveOverlayProps = effectiveState.props;

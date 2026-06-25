@@ -44,21 +44,24 @@ export default function ScenesInputsPage() {
   const isObs = state.broadcastMode === "obs";
 
   const refresh = useCallback(async () => {
-    if (isObs) {
-      const { obsUrl, obsPassword } = store.getState();
+    const st = store.getState();
+    const configs = st.inputOverlayConfigs;
+    if (st.broadcastMode === "obs") {
+      const { obsUrl, obsPassword } = st;
       const client = new ObsWebSocketClient(obsUrl, obsPassword);
       try {
         await client.connect();
         const scenes = await client.getSceneList();
         const program = await client.getCurrentProgramScene();
         const programUuid = program?.sceneUuid ?? null;
-        setItems(scenes.map((s: ObsScene) => ({
+        setItems(scenes.map((s: ObsScene, idx: number) => ({
           key: s.sceneUuid,
           label: s.sceneName,
           subtitle: "Scene",
+          number: idx + 1,
           isLive: s.sceneUuid === programUuid,
-          hasConfig: !!state.inputOverlayConfigs[s.sceneUuid],
-          soHref: `/${encodeURIComponent(s.sceneName)}`,
+          hasConfig: !!configs[s.sceneUuid],
+          soHref: `/${idx + 1}`,
           identifier: s.sceneName,
         })));
         setStatus("connected");
@@ -76,7 +79,7 @@ export default function ScenesInputsPage() {
         subtitle: i.type,
         number: i.number,
         isLive: i.key === vmix.activeInputKey,
-        hasConfig: !!state.inputOverlayConfigs[i.key],
+        hasConfig: !!configs[i.key],
         soHref: `/${i.number}`,
         identifier: String(i.number),
       })));
@@ -84,7 +87,7 @@ export default function ScenesInputsPage() {
     } catch {
       setStatus("disconnected");
     }
-  }, [isObs, state.inputOverlayConfigs]);
+  }, []);
 
   useEffect(() => {
     refresh();
@@ -112,7 +115,7 @@ export default function ScenesInputsPage() {
           <div className={`w-2.5 h-2.5 rounded-full ${status === "connected" ? "bg-green-500" : status === "connecting" ? "bg-yellow-500" : "bg-red-500"}`} />
           <a href="/" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Dashboard</a>
           <a href="/controls" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Controls</a>
-          <span className="text-sm text-zinc-100">{isObs ? "Scenes" : "Inputs"}</span>
+          <span suppressHydrationWarning className="text-sm text-zinc-100">{isObs ? "Scenes" : "Inputs"}</span>
           <a href="/streamout" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Stream Output &rarr;</a>
           <a href="/settings" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Settings</a>
         </div>

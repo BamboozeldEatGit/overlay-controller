@@ -74,16 +74,16 @@ export class ObsWebSocketClient {
         }
       };
       this.ws.onmessage = async (ev) => {
-        clearTimeout(timeout);
         try {
           const msg = JSON.parse(ev.data);
           await this.handleMessage(msg);
-          if (!this.identified) {
-            this.identified = true;
+          if (msg.op === 2) {
+            clearTimeout(timeout);
             this.onStatusChange?.(true);
             resolve();
           }
         } catch (err: any) {
+          clearTimeout(timeout);
           reject(err);
         }
       };
@@ -122,15 +122,15 @@ export class ObsWebSocketClient {
       op: 1,
       d: {
         rpcVersion: Math.min(rpcVersion, 1),
-        eventSubscriptions: 1 << 2,
+        eventSubscriptions: (1 << 0) | (1 << 1), // General | Scenes
       },
     };
 
     if (auth && this.password) {
       const enc = new TextEncoder();
-      const pwHash = await crypto.subtle.digest("SHA-256", enc.encode(this.password));
+      const pwHash = await crypto.subtle.digest("SHA-256", enc.encode(this.password + auth.salt));
       const secret = btoa(String.fromCharCode(...new Uint8Array(pwHash)));
-      const authStr = secret + auth.salt;
+      const authStr = secret + auth.challenge;
       const authHash = await crypto.subtle.digest("SHA-256", enc.encode(authStr));
       const authChallenge = btoa(String.fromCharCode(...new Uint8Array(authHash)));
       identify.d.authentication = authChallenge;
@@ -179,15 +179,17 @@ export class ObsWebSocketClient {
   async getSceneList(): Promise<ObsScene[]> {
     const data = await this.sendRequest("GetSceneList");
     return (data.scenes ?? []).map((s: any) => ({
-      sceneName: s.sceneName,
-      sceneUuid: s.sceneUuid,
+      sceneName: s.sceneName ?? "Unknown",
+      sceneUuid: s.sceneUuid ?? s.sceneName ?? crypto.randomUUID(),
     }));
   }
 
   async getCurrentProgramScene(): Promise<{ sceneName: string; sceneUuid: string } | null> {
     const data = await this.sendRequest("GetCurrentProgramScene");
-    if (data.sceneName) {
-      return { sceneName: data.sceneName, sceneUuid: data.sceneUuid };
+    const sceneName = data.currentProgramSceneName ?? data.sceneName;
+    const sceneUuid = data.currentProgramSceneUuid ?? data.sceneUuid;
+    if (sceneName) {
+      return { sceneName, sceneUuid: sceneUuid ?? sceneName };
     }
     return null;
   }

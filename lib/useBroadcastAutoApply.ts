@@ -25,30 +25,35 @@ export function useBroadcastAutoApply() {
       });
 
       client.setOnEvent((eventType, eventData) => {
+        if (store.getState().broadcastMode !== "obs") return;
         if (eventType === "CurrentProgramSceneChanged") {
-          const uuid = eventData.sceneUuid;
+          const uuid = eventData.sceneUuid ?? eventData.sceneName;
           if (uuid && uuid !== prevActiveRef.current) {
             prevActiveRef.current = uuid;
             store.setBroadcastActiveKey(uuid);
-            const configs = store.getState().inputOverlayConfigs;
-            const config = configs[uuid];
-            if (config && config.autoApply !== false) {
-              const delay = config.transitionDelay ?? 0;
-              if (pendingRef.current) clearTimeout(pendingRef.current);
-              if (delay > 0) {
-                pendingRef.current = setTimeout(() => {
-                  store.applyInputOverlayConfig(uuid);
-                  pendingRef.current = null;
-                }, delay);
-              } else {
-                store.applyInputOverlayConfig(uuid);
-              }
-            }
+            applyConfigForScene(uuid);
           }
         }
       });
 
       let pollTimer: ReturnType<typeof setInterval>;
+
+      function applyConfigForScene(uuid: string) {
+        const configs = store.getState().inputOverlayConfigs;
+        const config = configs[uuid];
+        if (config && config.autoApply !== false) {
+          const delay = config.transitionDelay ?? 0;
+          if (pendingRef.current) clearTimeout(pendingRef.current);
+          if (delay > 0) {
+            pendingRef.current = setTimeout(() => {
+              store.applyInputOverlayConfig(uuid);
+              pendingRef.current = null;
+            }, delay);
+          } else {
+            store.applyInputOverlayConfig(uuid);
+          }
+        }
+      }
 
       async function connectAndPoll() {
         try {
@@ -59,12 +64,14 @@ export function useBroadcastAutoApply() {
           if (program && program.sceneUuid !== prevActiveRef.current) {
             prevActiveRef.current = program.sceneUuid;
             store.setBroadcastActiveKey(program.sceneUuid);
+            applyConfigForScene(program.sceneUuid);
           }
         } catch {
           store.setObsConnected(false);
         }
 
         pollTimer = setInterval(async () => {
+          if (store.getState().broadcastMode !== "obs") return;
           if (!connected) {
             try {
               await client.connect();
@@ -81,20 +88,7 @@ export function useBroadcastAutoApply() {
               if (uuid !== prevActiveRef.current) {
                 prevActiveRef.current = uuid;
                 store.setBroadcastActiveKey(uuid);
-                const configs = store.getState().inputOverlayConfigs;
-                const config = configs[uuid];
-                if (config && config.autoApply !== false) {
-                  const delay = config.transitionDelay ?? 0;
-                  if (pendingRef.current) clearTimeout(pendingRef.current);
-                  if (delay > 0) {
-                    pendingRef.current = setTimeout(() => {
-                      store.applyInputOverlayConfig(uuid);
-                      pendingRef.current = null;
-                    }, delay);
-                  } else {
-                    store.applyInputOverlayConfig(uuid);
-                  }
-                }
+                applyConfigForScene(uuid);
               }
             }
           } catch {
@@ -115,6 +109,7 @@ export function useBroadcastAutoApply() {
     }
 
     async function poll() {
+      if (store.getState().broadcastMode !== "vmix") return;
       try {
         const vmix = await fetchVmixState();
         const active = vmix.activeInputKey;

@@ -1,8 +1,9 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { store, type AppState } from "@/lib/store";
 import { overlays } from "@/overlays/registry";
+import { ObsWebSocketClient } from "@/lib/obs";
 
 const subscribe = (cb: () => void) => store.subscribe(cb);
 const getSnapshot = () => store.getState();
@@ -25,6 +26,24 @@ const getServerSnapshot = () => serverSnapshot;
 
 export default function SettingsPage() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const [testStatus, setTestStatus] = useState<"idle" | "testing" | "success" | "error">("idle");
+  const [testMessage, setTestMessage] = useState("");
+
+  async function testConnection() {
+    const { obsUrl, obsPassword } = store.getState();
+    setTestStatus("testing");
+    setTestMessage("");
+    const client = new ObsWebSocketClient(obsUrl, obsPassword);
+    try {
+      await client.connect();
+      setTestStatus("success");
+      setTestMessage("Connected successfully");
+      client.disconnect();
+    } catch (err: any) {
+      setTestStatus("error");
+      setTestMessage(err?.message ?? "Connection failed");
+    }
+  }
 
   return (
     <div className="flex flex-col h-full bg-zinc-950 text-zinc-100">
@@ -96,10 +115,26 @@ export default function SettingsPage() {
                     />
                     <div className="text-[10px] text-zinc-600 mt-1">Leave blank if no password is set in OBS.</div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full ${state.obsConnected ? "bg-green-500" : "bg-red-500"}`} />
-                    <span className="text-xs text-zinc-500">{state.obsConnected ? "Connected" : "Disconnected"}</span>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className={`w-2 h-2 rounded-full ${testStatus === "success" ? "bg-green-500" : testStatus === "testing" ? "bg-yellow-500" : testStatus === "error" ? "bg-red-500" : "bg-zinc-600"}`} />
+                      <span className="text-xs text-zinc-500">
+                        {testStatus === "success" ? "Connected" : testStatus === "testing" ? "Testing..." : testStatus === "error" ? "Failed" : "Not tested"}
+                      </span>
+                    </div>
+                    <button
+                      onClick={testConnection}
+                      disabled={testStatus === "testing"}
+                      className="text-xs px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-300 transition-colors"
+                    >
+                      {testStatus === "testing" ? "Connecting..." : "Test Connection"}
+                    </button>
                   </div>
+                  {testMessage && (
+                    <div className={`text-[10px] ${testStatus === "success" ? "text-emerald-500" : "text-red-400"}`}>
+                      {testMessage}
+                    </div>
+                  )}
                 </div>
               </>
             )}
