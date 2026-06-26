@@ -127,6 +127,8 @@ export const overlays: OverlayConfig[] = [
     priority: 40,
     animation: { enter: 1200, leave: 350 },
     props: [
+      { key: "player", label: "Player", type: "select", default: "player1", options: [{ label: "Player 1", value: "player1" }, { label: "Player 2", value: "player2" }] },
+      { key: "useApi", label: "Live API", type: "boolean", default: true },
       { key: "firstName", label: "First Name", type: "string", default: "FIRSTNAME" },
       { key: "lastName", label: "Last Name", type: "string", default: "LASTNAME" },
       { key: "number", label: "Number", type: "string", default: "##" },

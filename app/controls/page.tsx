@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import { store, type AppState } from "@/lib/store";
 import { overlays, overlayImports, overlayMap, type PropDefinition } from "@/overlays/registry";
+import { ObsWebSocketClient, type ObsScene } from "@/lib/obs";
 
 const STORAGE_KEY = "vmix-ov-state-v2";
 
@@ -96,6 +97,94 @@ export default function Controls() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const [status, setStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
 
+  // OBS transition state
+  const [obsScenes, setObsScenes] = useState<ObsScene[]>([]);
+  const [obsTransitions, setObsTransitions] = useState<{ transitionName: string; transitionKind: string }[]>([]);
+  const [destSceneUuid, setDestSceneUuid] = useState<string | null>(null);
+  const [selectedTransition, setSelectedTransition] = useState("Cut");
+  const [ignoreConfig, setIgnoreConfig] = useState(false);
+  const [sceneTransitionEnabled, setSceneTransitionEnabled] = useState(false);
+  const obsClientRef = useRef<ObsWebSocketClient | null>(null);
+
+  // Fetch OBS scenes and transitions periodically
+  useEffect(() => {
+    if (state.broadcastMode !== "obs") return;
+    let mounted = true;
+    let initialFillDone = false;
+    async function fetchObsData() {
+      try {
+        const s = store.getState();
+        const client = new ObsWebSocketClient(s.obsUrl, s.obsPassword);
+        obsClientRef.current = client;
+        await client.connect();
+        const [scenes, transitions] = await Promise.all([
+          client.getSceneList(),
+          client.getTransitionList(),
+        ]);
+        if (!mounted) { client.disconnect(); return; }
+        setObsScenes(scenes);
+        if (transitions.length > 0 && !transitions.find(t => t.transitionName === selectedTransition)) {
+          setSelectedTransition(transitions[0].transitionName);
+        }
+        setObsTransitions(transitions);
+        if (!initialFillDone) {
+          initialFillDone = true;
+          try {
+            const preview = await client.getCurrentPreviewScene();
+            if (preview && mounted) setDestSceneUuid(preview.sceneUuid);
+          } catch {
+            try {
+              const program = await client.getCurrentProgramScene();
+              if (program && mounted) setDestSceneUuid(program.sceneUuid);
+            } catch {}
+          }
+        }
+        client.disconnect();
+      } catch {}
+    }
+    fetchObsData();
+    const id = setInterval(fetchObsData, 10000);
+    return () => { mounted = false; clearInterval(id); };
+  }, [state.broadcastMode]);
+
+  async function handleObsTransition() {
+    const uuid = destSceneUuid;
+    const transition = selectedTransition;
+    const skipConfig = ignoreConfig;
+    const doSceneSwitch = sceneTransitionEnabled;
+    if (!uuid || !transition) return;
+    const s = store.getState();
+    const client = new ObsWebSocketClient(s.obsUrl, s.obsPassword);
+    try {
+      await client.connect();
+      if (doSceneSwitch && !skipConfig) {
+        store.applyInputOverlayConfig(uuid);
+      } else if (!doSceneSwitch) {
+        store.transitionToLive();
+      }
+      if (doSceneSwitch) {
+        const sceneName = obsScenes.find(sc => sc.sceneUuid === uuid)?.sceneName;
+        let prevTransition: { transitionName: string; transitionDuration: number } | null = null;
+        try { prevTransition = await client.getCurrentSceneTransition(); } catch {}
+        await client.setCurrentSceneTransition(transition);
+        await client.setCurrentProgramScene(uuid, sceneName);
+        if (prevTransition) {
+          setTimeout(async () => {
+            try {
+              await client.setCurrentSceneTransition(prevTransition!.transitionName);
+              await client.setCurrentSceneTransitionDuration(prevTransition!.transitionDuration);
+            } catch {}
+          }, 1000);
+        }
+      }
+      client.disconnect();
+    } catch (err) {
+      console.error("OBS transition failed", err);
+    }
+  }
+
+
+
   useEffect(() => {
     async function connect() {
       const mode = store.getState().broadcastMode;
@@ -183,16 +272,85 @@ export default function Controls() {
 
       <div className="flex-1 flex flex-col p-4 gap-4 min-h-0">
         <div className="flex gap-4 flex-shrink-0 min-h-0">
-          <PreviewPane label="PREVIEW" overlays={state.preview} overlayProps={state.previewOverlayProps} />
-          <div className="flex flex-col items-center gap-2">
-            <button
-              onClick={() => store.transitionToLive()}
-              className="px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm transition-colors whitespace-nowrap"
-            >
-              ▶ TRANSITION
-            </button>
-            <TransitionKeybind state={state} />
-          </div>
+          <PreviewPane label="PREVIEW"
+            overlays={state.preview}
+            overlayProps={state.previewOverlayProps}
+          />
+          {state.broadcastMode === "obs" ? (
+            <div className="flex flex-col items-center gap-2 min-w-[180px]">
+              <button
+                onClick={destSceneUuid ? handleObsTransition : undefined}
+                className={`px-6 py-3 rounded-lg font-semibold text-sm transition-colors whitespace-nowrap w-full ${
+                  destSceneUuid
+                    ? "bg-emerald-600 hover:bg-emerald-500"
+                    : "bg-zinc-700 text-zinc-400 cursor-not-allowed"
+                }`}
+                disabled={!destSceneUuid}
+              >
+                ▶ TRANSITION
+              </button>
+              <TransitionKeybind state={state} />
+              <select
+                value={selectedTransition}
+                onChange={(e) => setSelectedTransition(e.target.value)}
+                className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+              >
+                {obsTransitions.map((t) => (
+                  <option key={t.transitionName} value={t.transitionName}>{t.transitionName}</option>
+                ))}
+              </select>
+              <select
+                value={destSceneUuid ?? ""}
+                onChange={(e) => setDestSceneUuid(e.target.value || null)}
+                className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+              >
+                <option value="" disabled>Select scene...</option>
+                {obsScenes.map((s) => (
+                  <option key={s.sceneUuid} value={s.sceneUuid}>{s.sceneName}</option>
+                ))}
+              </select>
+              <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer w-full">
+                <button
+                  onClick={() => setIgnoreConfig(!ignoreConfig)}
+                  className={`w-6 h-3.5 rounded-full transition-colors relative shrink-0 ${
+                    ignoreConfig ? "bg-amber-600" : "bg-zinc-700"
+                  }`}
+                >
+                  <div
+                    className={`w-2.5 h-2.5 rounded-full bg-white absolute top-0.5 transition-transform ${
+                      ignoreConfig ? "translate-x-3" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+                Ignore Config
+              </label>
+              <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer w-full">
+                <button
+                  onClick={() => setSceneTransitionEnabled(!sceneTransitionEnabled)}
+                  className={`w-6 h-3.5 rounded-full transition-colors relative shrink-0 ${
+                    sceneTransitionEnabled ? "bg-emerald-600" : "bg-zinc-700"
+                  }`}
+                >
+                  <div
+                    className={`w-2.5 h-2.5 rounded-full bg-white absolute top-0.5 transition-transform ${
+                      sceneTransitionEnabled ? "translate-x-3" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+                Scene Transition
+              </label>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              <button
+                onClick={() => store.transitionToLive()}
+                className="px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm transition-colors whitespace-nowrap"
+              >
+                ▶ TRANSITION
+              </button>
+              <TransitionKeybind state={state} />
+            </div>
+          )}
           <PreviewPane label="LIVE" overlays={state.live} overlayProps={state.liveOverlayProps} />
         </div>
 

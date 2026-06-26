@@ -194,7 +194,45 @@ export class ObsWebSocketClient {
     return null;
   }
 
+  async getCurrentPreviewScene(): Promise<{ sceneName: string; sceneUuid: string } | null> {
+    const data = await this.sendRequest("GetCurrentPreviewScene");
+    const sceneName = data.currentPreviewSceneName ?? data.sceneName;
+    const sceneUuid = data.currentPreviewSceneUuid ?? data.sceneUuid;
+    if (sceneName) {
+      return { sceneName, sceneUuid: sceneUuid ?? sceneName };
+    }
+    return null;
+  }
+
   get isConnected() { return this.ws !== null && this.identified; }
+
+  async getTransitionList(): Promise<{ transitionName: string; transitionKind: string }[]> {
+    const data = await this.sendRequest("GetSceneTransitionList");
+    return (data.transitions ?? []).map((t: any) => ({
+      transitionName: t.transitionName ?? "Unknown",
+      transitionKind: t.transitionKind ?? "",
+    }));
+  }
+
+  async setCurrentProgramScene(sceneUuid: string, sceneName?: string): Promise<void> {
+    await this.sendRequest("SetCurrentProgramScene", { sceneUuid, ...(sceneName ? { sceneName } : {}) });
+  }
+
+  async getCurrentSceneTransition(): Promise<{ transitionName: string; transitionDuration: number }> {
+    const data = await this.sendRequest("GetCurrentSceneTransition");
+    return {
+      transitionName: data.transitionName ?? "Cut",
+      transitionDuration: data.transitionDuration ?? 300,
+    };
+  }
+
+  async setCurrentSceneTransition(transitionName: string): Promise<void> {
+    await this.sendRequest("SetCurrentSceneTransition", { transitionName });
+  }
+
+  async setCurrentSceneTransitionDuration(transitionDuration: number): Promise<void> {
+    await this.sendRequest("SetCurrentSceneTransitionDuration", { transitionDuration });
+  }
 }
 
 export function getObsClient() {

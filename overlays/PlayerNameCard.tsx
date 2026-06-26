@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import type { AnimationPhase } from "@/overlays/registry";
 
 interface PlayerNameCardProps {
   phase?: AnimationPhase;
   transitionKey?: number;
+  player?: "player1" | "player2";
+  useApi?: boolean;
   firstName?: string;
   lastName?: string;
   number?: string;
@@ -34,17 +36,53 @@ const condensedFont = { fontFamily: "'Helvetica Neue LT Pro BdCn'", fontWeight: 
 export default function PlayerNameCard({
   phase,
   transitionKey = 0,
-  firstName = "FIRSTNAME",
-  lastName = "LASTNAME",
+  player = "player1",
+  useApi = true,
+  firstName: propFirstName = "FIRSTNAME",
+  lastName: propLastName = "LASTNAME",
   number = "##",
   teamLogo = "",
 }: PlayerNameCardProps) {
   const prevTK = useRef(transitionKey);
-  const [animFirstName, setAnimFirstName] = useState(firstName);
-  const [animLastName, setAnimLastName] = useState(lastName);
+  const [animFirstName, setAnimFirstName] = useState(propFirstName);
+  const [animLastName, setAnimLastName] = useState(propLastName);
   const [displayNumber, setDisplayNumber] = useState(number);
   const prevNumberRef = useRef(number);
   const animCleanup = useRef<(() => void) | null>(null);
+  const prevApiRef = useRef<string>("");
+
+  const fetchApi = useCallback(async () => {
+    try {
+      const res = await fetch("/api/game/delayed");
+      if (!res.ok) return;
+      const data = await res.json();
+      const name = data[player]?.name ?? "";
+      if (name !== prevApiRef.current) {
+        prevApiRef.current = name;
+        const spaceIdx = name.indexOf(" ");
+        if (spaceIdx !== -1) {
+          setAnimFirstName(name.slice(0, spaceIdx));
+          setAnimLastName(name.slice(spaceIdx + 1));
+        } else {
+          setAnimFirstName(name);
+          setAnimLastName("");
+        }
+      }
+    } catch {}
+  }, [player]);
+
+  useEffect(() => {
+    if (!useApi) return;
+    fetchApi();
+    const id = window.setInterval(fetchApi, 1000);
+    return () => clearInterval(id);
+  }, [useApi, fetchApi]);
+
+  useEffect(() => {
+    if (useApi) return;
+    setAnimFirstName(propFirstName);
+    setAnimLastName(propLastName);
+  }, [useApi, propFirstName, propLastName]);
 
   // Handle number changes with animation (if numeric) or immediate (if string like "##")
   useEffect(() => {
@@ -62,18 +100,20 @@ export default function PlayerNameCard({
       } else {
         setDisplayNumber(currentNum);
       }
-      // Stagger text updates
-      const t1 = setTimeout(() => setAnimFirstName(firstName), 0);
-      const t2 = setTimeout(() => setAnimLastName(lastName), 50);
-      return () => { clearTimeout(t1); clearTimeout(t2); animCleanup.current?.(); };
+
+      // Stagger text updates from prop values
+      if (!useApi) {
+        const t1 = setTimeout(() => setAnimFirstName(propFirstName), 0);
+        const t2 = setTimeout(() => setAnimLastName(propLastName), 50);
+        return () => { clearTimeout(t1); clearTimeout(t2); animCleanup.current?.(); };
+      }
+      return () => animCleanup.current?.();
     }
     prevTK.current = transitionKey;
-    setAnimFirstName(firstName);
-    setAnimLastName(lastName);
     setDisplayNumber(number);
     prevNumberRef.current = number;
     return () => animCleanup.current?.();
-  }, [transitionKey, firstName, lastName, number]);
+  }, [transitionKey, number, useApi, propFirstName, propLastName]);
 
   useEffect(() => {
     prevNumberRef.current = number;
