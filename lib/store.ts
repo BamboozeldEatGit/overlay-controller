@@ -18,6 +18,7 @@ export interface InputOverlayEntry {
 
 export interface InputOverlayConfig {
   overlays: Record<string, InputOverlayEntry>;
+  overlayProps?: Record<string, Record<string, any>>;
   autoApply?: boolean;
   transitionDelay?: number;
 }
@@ -259,6 +260,12 @@ function createStore() {
     const nextProps: Record<string, Record<string, any>> = { ...state.previewOverlayProps };
     for (const [overlayId, entry] of Object.entries(config.overlays)) {
       nextProps[overlayId] = { ...nextProps[overlayId], ...entry.props };
+    }
+    // Also merge props from "-" mode overlays (don't touch enabled state)
+    if (config.overlayProps) {
+      for (const [overlayId, props] of Object.entries(config.overlayProps)) {
+        nextProps[overlayId] = { ...nextProps[overlayId], ...props };
+      }
     }
     state = {
       ...state,

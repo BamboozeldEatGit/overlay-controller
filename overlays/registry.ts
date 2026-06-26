@@ -46,39 +46,6 @@ export interface OverlayConfig {
 
 export const overlays: OverlayConfig[] = [
   {
-    id: "LowerThird",
-    name: "Lower Third",
-    description: "Lower third title overlay with name and role",
-    position: "bottom-left",
-    priority: 10,
-    animation: { enter: 1200, leave: 300 },
-    props: [
-      { key: "label", label: "Label", type: "string", default: "SPEAKER" },
-      { key: "name", label: "Name", type: "string", default: "John Doe" },
-      { key: "role", label: "Role", type: "string", default: "Software Engineer" },
-    ],
-    import: () => import("./LowerThird"),
-  },
-  {
-    id: "ScoreBug",
-    name: "Score Bug",
-    description: "Match score overlay for live events",
-    position: "top-center",
-    priority: 20,
-    animation: { enter: 1200, leave: 350 },
-    props: [
-      { key: "homeTeam", label: "Home Team", type: "string", default: "HOME" },
-      { key: "awayTeam", label: "Away Team", type: "string", default: "AWAY" },
-      { key: "homeScore", label: "Home Score", type: "number", default: 3, min: 0, max: 99 },
-      { key: "awayScore", label: "Away Score", type: "number", default: 1, min: 0, max: 99 },
-      { key: "status", label: "Status", type: "string", default: "FINAL" },
-      { key: "homeScoreUp", label: "Home +1", type: "button", default: 0, action: { type: "increment", targets: ["homeScore"], by: 1 } },
-      { key: "awayScoreUp", label: "Away +1", type: "button", default: 0, action: { type: "increment", targets: ["awayScore"], by: 1 } },
-      { key: "scoresReset", label: "Reset", type: "button", default: 0, action: { type: "set", targets: ["homeScore", "awayScore"], value: 0 } },
-    ],
-    import: () => import("./ScoreBug"),
-  },
-  {
     id: "GameTimer",
     name: "Game Timer",
     description: "Game quarter and clock timer widget for top-left",
@@ -136,29 +103,7 @@ export const overlays: OverlayConfig[] = [
     ],
     import: () => import("./PlayerNameCard"),
   },
-  {
-    id: "FullScreenTitle",
-    name: "Full Screen Title",
-    description: "Full screen title card with background",
-    position: "center",
-    priority: 100,
-    animation: { enter: 1200, leave: 400 },
-    props: [
-      { key: "title", label: "Title", type: "string", default: "Welcome" },
-      { key: "subtitle", label: "Subtitle", type: "string", default: "to the show" },
-      { key: "label", label: "Label", type: "string", default: "Live Presentation" },
-      { key: "bgStart", label: "Bg Start", type: "color", default: "#7c3aed" },
-      { key: "bgEnd", label: "Bg End", type: "color", default: "#312e81" },
-      { key: "cycleBg", label: "Cycle Bg", type: "button", default: 0, action: { type: "cycle", steps: [
-        { bgStart: "#7c3aed", bgEnd: "#312e81" },
-        { bgStart: "#dc2626", bgEnd: "#7f1d1d" },
-        { bgStart: "#059669", bgEnd: "#064e3b" },
-        { bgStart: "#2563eb", bgEnd: "#1e3a5f" },
-        { bgStart: "#d97706", bgEnd: "#78350f" },
-      ] } },
-    ],
-    import: () => import("./FullScreenTitle"),
-  },
+
 ];
 
 export const overlayMap = Object.fromEntries(

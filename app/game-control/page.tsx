@@ -11,7 +11,7 @@ interface FT {
 }
 
 interface Player {
-  name: string; score: number; fouls: number; timeouts: number; color: string;
+  name: string; number: string; score: number; fouls: number; timeouts: number; color: string;
 }
 
 interface Countdown {
@@ -32,6 +32,8 @@ export default function GameControl() {
   const [showSettings, setShowSettings] = useState(false);
   const [editP1, setEditP1] = useState("");
   const [editP2, setEditP2] = useState("");
+  const [editN1, setEditN1] = useState("00");
+  const [editN2, setEditN2] = useState("00");
   const [editC1, setEditC1] = useState("#0B2E9E");
   const [editC2, setEditC2] = useState("#000000");
   const [editDur, setEditDur] = useState(12);
@@ -52,6 +54,8 @@ export default function GameControl() {
     if (g && !editP1) {
       setEditP1(g.player1.name);
       setEditP2(g.player2.name);
+      setEditN1(g.player1.number);
+      setEditN2(g.player2.number);
       setEditC1(g.player1.color);
       setEditC2(g.player2.color);
       setEditDur(g.quarterDuration);
@@ -87,14 +91,14 @@ export default function GameControl() {
       <div className="flex gap-2">
         <Card className="flex-1 text-center border" style={{ backgroundColor: g.player1.color + "15", borderColor: g.player1.color + "30" }}>
           <CardContent className="py-2 px-2">
-            <div className="text-[10px] text-muted-foreground truncate">{g.player1.name}</div>
+            <div className="text-[10px] text-muted-foreground truncate">#{g.player1.number} {g.player1.name}</div>
             <div className="text-4xl font-extrabold">{g.player1.score}</div>
             <div className="text-[10px] text-muted-foreground">FOULS {g.player1.fouls} &middot; TO {g.player1.timeouts}</div>
           </CardContent>
         </Card>
         <Card className="flex-1 text-center border" style={{ backgroundColor: g.player2.color + "15", borderColor: g.player2.color + "30" }}>
           <CardContent className="py-2 px-2">
-            <div className="text-[10px] text-muted-foreground truncate">{g.player2.name}</div>
+            <div className="text-[10px] text-muted-foreground truncate">#{g.player2.number} {g.player2.name}</div>
             <div className="text-4xl font-extrabold">{g.player2.score}</div>
             <div className="text-[10px] text-muted-foreground">FOULS {g.player2.fouls} &middot; TO {g.player2.timeouts}</div>
           </CardContent>
@@ -133,16 +137,18 @@ export default function GameControl() {
             <div className="font-medium text-sm">Settings</div>
             <div className="flex gap-2 items-center">
               <Input value={editP1} onChange={(e) => setEditP1(e.target.value.toUpperCase().slice(0, 20))} placeholder="Player 1 name" maxLength={20} className="flex-1 min-h-[44px]" />
+              <Input value={editN1} onChange={(e) => setEditN1(e.target.value.slice(0, 4))} placeholder="#" maxLength={4} className="w-14 min-h-[44px] text-center" />
               <input type="color" value={editC1} onChange={(e) => setEditC1(e.target.value)} className="w-10 h-10 rounded-lg border border-input cursor-pointer p-0.5 shrink-0" />
             </div>
             <div className="flex gap-2 items-center">
               <Input value={editP2} onChange={(e) => setEditP2(e.target.value.toUpperCase().slice(0, 20))} placeholder="Player 2 name" maxLength={20} className="flex-1 min-h-[44px]" />
+              <Input value={editN2} onChange={(e) => setEditN2(e.target.value.slice(0, 4))} placeholder="#" maxLength={4} className="w-14 min-h-[44px] text-center" />
               <input type="color" value={editC2} onChange={(e) => setEditC2(e.target.value)} className="w-10 h-10 rounded-lg border border-input cursor-pointer p-0.5 shrink-0" />
             </div>
             <div className="flex gap-2 items-center">
               <span className="text-xs text-muted-foreground whitespace-nowrap">Quarter min:</span>
               <Input type="number" value={editDur} onChange={(e) => setEditDur(Math.max(1, parseInt(e.target.value) || 1))} min={1} max={99} className="w-20 min-h-[44px]" />
-              <Button onClick={() => { api("/api/game/settings", { player1Name: editP1, player2Name: editP2, player1Color: editC1, player2Color: editC2, quarterDuration: editDur }); setShowSettings(false); }} size="sm" className="min-h-[44px]">Apply</Button>
+              <Button onClick={() => { api("/api/game/settings", { player1Name: editP1, player2Name: editP2, player1Number: editN1, player2Number: editN2, player1Color: editC1, player2Color: editC2, quarterDuration: editDur }); setShowSettings(false); }} size="sm" className="min-h-[44px]">Apply</Button>
             </div>
           </CardContent>
         </Card>

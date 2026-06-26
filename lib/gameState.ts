@@ -11,6 +11,7 @@ export interface Clock {
 
 export interface Player {
   name: string;
+  number: string;
   score: number;
   fouls: number;
   timeouts: number;
@@ -48,7 +49,7 @@ export interface GameState {
 }
 
 function defaultPlayer(name: string): Player {
-  return { name, score: 0, fouls: 0, timeouts: 3, color: "#0B2E9E" };
+  return { name, number: "00", score: 0, fouls: 0, timeouts: 3, color: "#0B2E9E" };
 }
 
 function defaultState(): GameState {
@@ -411,11 +412,14 @@ export function setPlayerName(player1?: string, player2?: string) {
 
 export function updateSettings(opts: {
   player1Name?: string; player2Name?: string;
+  player1Number?: string; player2Number?: string;
   player1Color?: string; player2Color?: string;
   quarterDuration?: number;
 }) {
   if (opts.player1Name !== undefined) state.player1.name = opts.player1Name.toUpperCase().slice(0, 20);
   if (opts.player2Name !== undefined) state.player2.name = opts.player2Name.toUpperCase().slice(0, 20);
+  if (opts.player1Number !== undefined) state.player1.number = opts.player1Number;
+  if (opts.player2Number !== undefined) state.player2.number = opts.player2Number;
   if (opts.player1Color !== undefined) state.player1.color = opts.player1Color;
   if (opts.player2Color !== undefined) state.player2.color = opts.player2Color;
   if (opts.quarterDuration !== undefined) {

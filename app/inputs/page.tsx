@@ -222,7 +222,7 @@ export default function ScenesInputsPage() {
                 {overlays.map((overlay) => {
                   const overlayEntry = config?.overlays?.[overlay.id];
                   const mode: "show" | "hide" | null = overlayEntry === undefined ? null : overlayEntry.enabled ? "show" : "hide";
-                  const overlayProps = overlayEntry?.props ?? {};
+                  const overlayProps = mode === null ? (config?.overlayProps?.[overlay.id] ?? {}) : (overlayEntry?.props ?? {});
 
                   function setMode(m: "show" | "hide" | null) {
                     const next = { ...(config?.overlays ?? {}) };
@@ -235,9 +235,14 @@ export default function ScenesInputsPage() {
                   }
 
                   function setProp(key: string, value: any) {
-                    const next = { ...(config?.overlays ?? {}) };
-                    next[overlay.id] = { enabled: true, props: { ...overlayProps, [key]: value } };
-                    saveConfig({ overlays: next });
+                    if (mode === null) {
+                      const nextProps = { ...(config?.overlayProps ?? {}), [overlay.id]: { ...overlayProps, [key]: value } };
+                      saveConfig({ overlays: config?.overlays ?? {}, overlayProps: nextProps });
+                    } else {
+                      const next = { ...(config?.overlays ?? {}) };
+                      next[overlay.id] = { enabled: mode === "show", props: { ...overlayProps, [key]: value } };
+                      saveConfig({ overlays: next });
+                    }
                   }
 
                   return (
@@ -264,7 +269,7 @@ export default function ScenesInputsPage() {
                         </div>
                       </div>
 
-                      {mode === "show" && overlay.props && overlay.props.length > 0 && (
+                      {mode !== "hide" && overlay.props && overlay.props.length > 0 && (
                         <div className="px-3 pb-2 border-t border-zinc-800 pt-2 space-y-1.5">
                           {overlay.props.map((prop) => {
                             if (prop.type === "button") return null;

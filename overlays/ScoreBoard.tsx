@@ -33,6 +33,7 @@ interface FreeThrowData {
 
 interface PlayerData {
   name: string;
+  number: string;
   score: number;
   fouls: number;
   timeouts: number;
@@ -169,7 +170,7 @@ export default function ScoreBoard({
   const shooterScore = ftSide === "player1" ? targetHome : targetAway;
   const opponentScore = ftSide === "player1" ? targetAway : targetHome;
   const shooterColor = ftSide === "player1" ? homeColor : awayColor;
-  const shooterNum = ftSide === "player1" ? "1" : "2";
+  const shooterNum = ftSide === "player1" ? (p1?.number ?? "1") : (p2?.number ?? "2");
 
   return (
     <div className="absolute inset-0" style={{ background: "transparent" }}>

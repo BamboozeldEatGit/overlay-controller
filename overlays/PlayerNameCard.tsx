@@ -56,7 +56,8 @@ export default function PlayerNameCard({
       const res = await fetch("/api/game/delayed");
       if (!res.ok) return;
       const data = await res.json();
-      const name = data[player]?.name ?? "";
+      const p = data[player];
+      const name = p?.name ?? "";
       if (name !== prevApiRef.current) {
         prevApiRef.current = name;
         const spaceIdx = name.indexOf(" ");
@@ -68,6 +69,7 @@ export default function PlayerNameCard({
           setAnimLastName("");
         }
       }
+      if (p?.number) setDisplayNumber(p.number);
     } catch {}
   }, [player]);
 
