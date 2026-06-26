@@ -34,6 +34,7 @@ const serverSnapshot: AppState = {
   obsUrl: "ws://localhost:4455",
   obsPassword: "",
   obsConnected: false,
+  sceneTransitionVideoEndedAt: null,
 };
 const getServerSnapshot = () => serverSnapshot;
 

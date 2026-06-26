@@ -31,8 +31,13 @@ export function useBroadcastAutoApply() {
           if (uuid && uuid !== prevActiveRef.current) {
             prevActiveRef.current = uuid;
             store.setBroadcastActiveKey(uuid);
+            // Reset the transition-video-ended flag so the new scene waits for its own stinger
+            store.resetSceneTransitionVideoEnded();
             applyConfigForScene(uuid);
           }
+        }
+        if (eventType === "SceneTransitionVideoEnded") {
+          store.setSceneTransitionVideoEnded();
         }
       });
 

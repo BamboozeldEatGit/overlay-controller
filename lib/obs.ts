@@ -122,7 +122,7 @@ export class ObsWebSocketClient {
       op: 1,
       d: {
         rpcVersion: Math.min(rpcVersion, 1),
-        eventSubscriptions: (1 << 0) | (1 << 1), // General | Scenes
+        eventSubscriptions: (1 << 0) | (1 << 1) | (1 << 3), // General | Scenes | Transitions
       },
     };
 

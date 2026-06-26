@@ -47,6 +47,8 @@ export interface AppState {
   obsPassword: string;
   /** Whether OBS WebSocket is connected */
   obsConnected: boolean;
+  /** Timestamp when SceneTransitionVideoEnded last fired (for stinger-aware prop switching) */
+  sceneTransitionVideoEndedAt: number | null;
 }
 
 const STORAGE_KEY = "vmix-ov-state-v2";
@@ -103,6 +105,7 @@ const defaultState: AppState = {
   obsUrl: "ws://localhost:4455",
   obsPassword: "",
   obsConnected: false,
+  sceneTransitionVideoEndedAt: null,
 };
 
 function createStore() {
@@ -133,6 +136,7 @@ function createStore() {
         obsUrl: parsed.obsUrl ?? "ws://localhost:4455",
         obsPassword: parsed.obsPassword ?? "",
         obsConnected: parsed.obsConnected ?? false,
+        sceneTransitionVideoEndedAt: parsed.sceneTransitionVideoEndedAt ?? null,
       };
     } else {
       state = JSON.parse(JSON.stringify(defaultState));
@@ -294,6 +298,16 @@ function createStore() {
     emit();
   }
 
+  function setSceneTransitionVideoEnded() {
+    state = { ...state, sceneTransitionVideoEndedAt: Date.now() };
+    emit();
+  }
+
+  function resetSceneTransitionVideoEnded() {
+    state = { ...state, sceneTransitionVideoEndedAt: null };
+    emit();
+  }
+
   function transitionToLive(source?: "manual" | "input", disableAnimation?: boolean) {
     state = {
       ...state,
@@ -320,6 +334,8 @@ function createStore() {
     setObsUrl,
     setObsPassword,
     setObsConnected,
+    setSceneTransitionVideoEnded,
+    resetSceneTransitionVideoEnded,
   };
 }
 

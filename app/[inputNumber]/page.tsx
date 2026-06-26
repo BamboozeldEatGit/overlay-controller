@@ -34,6 +34,7 @@ const serverSnapshot: AppState = {
   obsUrl: "ws://localhost:4455",
   obsPassword: "",
   obsConnected: false,
+  sceneTransitionVideoEndedAt: null,
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -114,6 +115,7 @@ export default function InputStreamOutPage({
   const prevActiveRef = useRef(false);
   const isFirstActivation = useRef(true);
   const animInitDone = useRef(false);
+  const lastStingerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!bgSet.current) {
@@ -168,10 +170,13 @@ export default function InputStreamOutPage({
   useEffect(() => {
     if (isActive && !prevActiveRef.current) {
       setTransitionProps(storeState.previousLiveOverlayProps);
+      prevActiveRef.current = true;
 
       if (isFirstActivation.current) {
         isFirstActivation.current = false;
         setShowInputSpecific(true);
+      } else if (storeState.broadcastMode === "obs") {
+        setShowInputSpecific(false);
       } else {
         const config = inputKey ? storeState.inputOverlayConfigs[inputKey] : undefined;
         const delay = config?.transitionDelay ?? 0;
@@ -185,11 +190,11 @@ export default function InputStreamOutPage({
           setShowInputSpecific(true);
         }
       }
-      prevActiveRef.current = true;
     } else if (!isActive && prevActiveRef.current) {
       setShowInputSpecific(false);
       setTransitionProps(null);
       prevActiveRef.current = false;
+      lastStingerRef.current = null;
       if (timerRef.current) {
         clearTimeout(timerRef.current);
         timerRef.current = null;
@@ -204,7 +209,20 @@ export default function InputStreamOutPage({
         timerRef.current = null;
       }
     };
-  }, [isActive, inputKey, storeState.inputOverlayConfigs, storeState.previousLiveOverlayProps]);
+  }, [isActive, inputKey, storeState.inputOverlayConfigs, storeState.previousLiveOverlayProps, storeState.broadcastMode]);
+
+  useEffect(() => {
+    if (
+      storeState.broadcastMode === "obs" &&
+      isActive &&
+      prevActiveRef.current &&
+      storeState.sceneTransitionVideoEndedAt !== null &&
+      storeState.sceneTransitionVideoEndedAt !== lastStingerRef.current
+    ) {
+      lastStingerRef.current = storeState.sceneTransitionVideoEndedAt;
+      setShowInputSpecific(true);
+    }
+  }, [storeState.sceneTransitionVideoEndedAt, isActive, storeState.broadcastMode]);
 
   const effectiveState = useMemo(() => {
     if (!inputKey) return { live: [] as OverlayState[], props: {} as Record<string, Record<string, any>> };
