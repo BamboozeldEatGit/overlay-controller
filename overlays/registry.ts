@@ -46,6 +46,15 @@ export interface OverlayConfig {
 
 export const overlays: OverlayConfig[] = [
   {
+    id: "StartingSoon",
+    name: "Starting Soon",
+    description: "Fullscreen intro overlay with animated logo and sponsor footer",
+    position: "center",
+    priority: 90,
+    animation: { enter: 1400, leave: 450 },
+    import: () => import("./StartingSoon"),
+  },
+  {
     id: "GameTimer",
     name: "Game Timer",
     description: "Game quarter and clock timer widget for top-left",
