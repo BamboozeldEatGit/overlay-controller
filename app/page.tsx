@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useSyncExternalStore } from "react";
 import { store, type AppState } from "@/lib/store";
-import { overlays, overlayImports } from "@/overlays/registry";
+import { overlays, overlayImports } from "@/user/overlays/registry";
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
 

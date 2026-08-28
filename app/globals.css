@@ -6,7 +6,7 @@
 
 @font-face {
   font-family: "Helvetica Neue LT Pro BdEx";
-  src: url("/HelveticaNeueLTProBdEx.otf") format("opentype");
+  src: url("/user/HelveticaNeueLTProBdEx.otf") format("opentype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -14,7 +14,7 @@
 
 @font-face {
   font-family: "Helvetica Neue LT Pro HvEx";
-  src: url("/HelveticaNeueLTProHvEx.otf") format("opentype");
+  src: url("/user/HelveticaNeueLTProHvEx.otf") format("opentype");
   font-weight: 900;
   font-style: normal;
   font-display: swap;
@@ -22,7 +22,7 @@
 
 @font-face {
   font-family: "Helvetica Neue LT Pro";
-  src: url("/HelveticaNeueLTProRoman.otf") format("opentype");
+  src: url("/user/HelveticaNeueLTProRoman.otf") format("opentype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -30,7 +30,7 @@
 
 @font-face {
   font-family: "Helvetica Neue LT Pro";
-  src: url("/HelveticaNeueLTProMd.otf") format("opentype");
+  src: url("/user/HelveticaNeueLTProMd.otf") format("opentype");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
@@ -38,7 +38,7 @@
 
 @font-face {
   font-family: "Helvetica Neue LT Pro BdCn";
-  src: url("/HelveticaNeueLTProBdCn.otf") format("opentype");
+  src: url("/user/HelveticaNeueLTProBdCn.otf") format("opentype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;

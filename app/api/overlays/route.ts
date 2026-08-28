@@ -1,9 +1,9 @@
 import { readdir } from "fs/promises";
 import path from "path";
-import { overlayMap } from "@/overlays/registry";
+import { overlayMap } from "@/user/overlays/registry";
 
 export async function GET() {
-  const dir = path.join(process.cwd(), "overlays");
+  const dir = path.join(process.cwd(), "user", "overlays");
   let files: string[];
   try {
     files = await readdir(dir);

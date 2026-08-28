@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import { store, type AppState } from "@/lib/store";
-import { overlays, overlayImports, overlayMap, type PropDefinition } from "@/overlays/registry";
+import { overlays, overlayImports, overlayMap, type PropDefinition } from "@/user/overlays/registry";
 import { ObsWebSocketClient, type ObsScene } from "@/lib/obs";
 
 const STORAGE_KEY = "vmix-ov-state-v2";

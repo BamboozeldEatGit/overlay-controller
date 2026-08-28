@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { store, type AppState } from "@/lib/store";
-import { overlays } from "@/overlays/registry";
+import { overlays } from "@/user/overlays/registry";
 import { ObsWebSocketClient } from "@/lib/obs";
 
 const subscribe = (cb: () => void) => store.subscribe(cb);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useSyncExternalStore } from "react";
-import { overlays, overlayImports, type AnimationPhase } from "@/overlays/registry";
+import { overlays, overlayImports, type AnimationPhase } from "@/user/overlays/registry";
 import { useBroadcastAutoApply } from "@/lib/useBroadcastAutoApply";
 import { store, type AppState } from "@/lib/store";
 

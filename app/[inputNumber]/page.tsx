@@ -1,8 +1,8 @@
 "use client";
 
 import { use, useEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
-import { overlays, overlayImports } from "@/overlays/registry";
-import type { AnimationPhase } from "@/overlays/registry";
+import { overlays, overlayImports } from "@/user/overlays/registry";
+import type { AnimationPhase } from "@/user/overlays/registry";
 import { store, type AppState, type InputOverlayConfig } from "@/lib/store";
 import { fetchVmixState } from "@/lib/vmix";
 import { ObsWebSocketClient } from "@/lib/obs";

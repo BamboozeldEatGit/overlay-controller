@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useSyncExternalStore } from "react";
 import { store, type AppState, type InputOverlayConfig } from "@/lib/store";
-import { overlays } from "@/overlays/registry";
+import { overlays } from "@/user/overlays/registry";
 import { fetchVmixState, type VmixInput } from "@/lib/vmix";
 import { ObsWebSocketClient, type ObsScene } from "@/lib/obs";
 

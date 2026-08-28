@@ -1,4 +1,4 @@
-import { overlays } from "@/overlays/registry";
+import { overlays } from "@/user/overlays/registry";
 
 export interface OverlayState {
   id: string;
