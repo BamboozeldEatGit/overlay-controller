@@ -9,11 +9,15 @@ export interface VmixInput {
 export interface VmixState {
   inputs: VmixInput[];
   activeInputKey: string | null;
+  previewInputNumber: number | null;
+  activeInputNumber: number | null;
 }
 
 function parseXml(xml: string): VmixState {
   const inputs: VmixInput[] = [];
   let activeInputKey: string | null = null;
+  let previewInputNumber: number | null = null;
+  let activeInputNumber: number | null = null;
 
   const parser = new DOMParser();
   const doc = parser.parseFromString(xml, "text/xml");
@@ -31,21 +35,25 @@ function parseXml(xml: string): VmixState {
     });
   });
 
-  const activeEl = doc.querySelector("active");
-  if (activeEl?.textContent) {
-    const activeNumber = activeEl.textContent.trim();
-    const match = inputs.find((i) => String(i.number) === activeNumber);
+  const activeNumberRaw = doc.querySelector("active")?.textContent?.trim();
+  if (activeNumberRaw) {
+    const num = parseInt(activeNumberRaw, 10);
+    if (Number.isInteger(num)) activeInputNumber = num;
+    const match = inputs.find((i) => i.number === num);
     if (match) activeInputKey = match.key;
   }
 
-  const previewEl = doc.querySelector("preview");
-  if (!activeInputKey && previewEl?.textContent) {
-    const previewNumber = previewEl.textContent.trim();
-    const match = inputs.find((i) => String(i.number) === previewNumber);
-    if (match) activeInputKey = match.key;
+  const previewNumberRaw = doc.querySelector("preview")?.textContent?.trim();
+  if (previewNumberRaw) {
+    const num = parseInt(previewNumberRaw, 10);
+    if (Number.isInteger(num)) previewInputNumber = num;
+    if (!activeInputKey && activeInputNumber === null) {
+      const match = inputs.find((i) => i.number === num);
+      if (match) activeInputKey = match.key;
+    }
   }
 
-  return { inputs, activeInputKey };
+  return { inputs, activeInputKey, previewInputNumber, activeInputNumber };
 }
 
 export async function fetchVmixState(): Promise<VmixState> {

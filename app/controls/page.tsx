@@ -1,17 +1,71 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowRight, Check, Eye, EyeOff, RefreshCw, Search, Settings, Trash2 } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import BrowserAddDialog from "@/components/BrowserAddDialog";
+import SceneConfigDialog from "@/components/SceneConfigDialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { store, type AppState } from "@/lib/store";
-import { overlays, overlayImports, overlayMap, type PropDefinition } from "@/user/overlays/registry";
-import { ObsWebSocketClient, type ObsScene } from "@/lib/obs";
+import { useVmixState, useObsState, useSocketStatus, selectPreview, goTransition, refreshOverlaySources, type HubVmixInput, type HubScene } from "@/lib/realtime";
+import { cn } from "@/lib/utils";
+import { overlays, overlayImports, type PropDefinition } from "@/user/overlays/registry";
 
-const STORAGE_KEY = "vmix-ov-state-v2";
+const DEFAULT_SIDEBAR_WIDTH = 224;
+const DEFAULT_PANEL_HEIGHT = 400;
+const DEFAULT_SCENES_WIDTH = 256;
+const SIDEBAR_KEY = "vmix-ov-controls-sidebar-width";
+const PANEL_KEY = "vmix-ov-controls-panel-height";
+const SCENES_KEY = "vmix-ov-controls-scenes-width";
 
-const subscribe = (cb: () => void) => store.subscribe(cb);
-const getSnapshot = () => store.getState();
-const serverSnapshot: AppState = {
-  preview: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
-  live: overlays.map((o) => ({ id: o.id, enabled: true, offsetX: 0, offsetY: 0 })),
+function loadStored(key: string, fallback: number, min: number, max: number) {
+  if (typeof window === "undefined") return fallback;
+  const v = Number(localStorage.getItem(key));
+  return Number.isFinite(v) && v >= min && v <= max ? v : fallback;
+}
+
+function VerticalGrip() {
+  return (
+    <div className="h-full w-full flex items-stretch">
+      <div className="w-px bg-zinc-800 group-hover:bg-zinc-500 transition-colors" />
+      <div className="w-1 flex flex-col items-center justify-center gap-1">
+        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
+        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
+        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
+      </div>
+      <div className="w-px bg-zinc-800 group-hover:bg-zinc-500 transition-colors" />
+    </div>
+  );
+}
+
+function HorizontalGrip() {
+  return (
+    <div className="h-full w-full flex flex-col items-center">
+      <div className="h-px w-full bg-zinc-800 group-hover:bg-zinc-500 transition-colors" />
+      <div className="h-1 flex flex-row items-center justify-center gap-1">
+        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
+        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
+        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
+      </div>
+      <div className="h-px w-full bg-zinc-800 group-hover:bg-zinc-500 transition-colors" />
+    </div>
+  );
+}
+
+const ribbonSubscribe = (cb: () => void) => store.subscribe(cb);
+const ribbonGetSnapshot = () => store.getState();
+const ribbonServerSnapshot: AppState = {
+  preview: [],
+  live: [],
   keybinds: {},
   previewOverlayProps: {},
   liveOverlayProps: {},
@@ -25,41 +79,8 @@ const serverSnapshot: AppState = {
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
 };
-const getServerSnapshot = () => serverSnapshot;
 
-function executeAction(overlayId: string, propKey: string) {
-  const config = overlayMap[overlayId];
-  const propDef = config?.props?.find((p) => p.key === propKey);
-  if (!propDef?.action) return;
-  const action = propDef.action;
-  const previewProps = store.getState().previewOverlayProps[overlayId] ?? {};
-
-  switch (action.type) {
-    case "increment":
-      for (const target of action.targets ?? []) {
-        const current = previewProps[target] ?? 0;
-        store.setOverlayProp(overlayId, target, current + (action.by ?? 1));
-      }
-      break;
-    case "set":
-      for (const target of action.targets ?? []) {
-        store.setOverlayProp(overlayId, target, action.value);
-      }
-      break;
-    case "cycle": {
-      const steps = action.steps;
-      if (!steps?.length) break;
-      const idx = steps.findIndex((s) =>
-        Object.entries(s).every(([k, v]) => previewProps[k] === v)
-      );
-      const next = steps[(idx + 1) % steps.length];
-      for (const [k, v] of Object.entries(next)) {
-        store.setOverlayProp(overlayId, k, v);
-      }
-      break;
-    }
-  }
-}
+const DEFAULT_VMIX_URL = "http://127.0.0.1:8088/api";
 
 function eventToShortcut(e: { key: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }): string {
   const parts: string[] = [];
@@ -69,713 +90,937 @@ function eventToShortcut(e: { key: string; ctrlKey: boolean; shiftKey: boolean; 
   if (e.metaKey) parts.push("meta");
   const key = e.key;
   if (key === "Control" || key === "Shift" || key === "Alt" || key === "Meta") return "";
-  const normalizedKey = key.length === 1 ? key.toLowerCase() : key;
-  parts.push(normalizedKey);
+  if (key.length === 1) {
+    parts.push(key.toLowerCase());
+  } else {
+    parts.push(key);
+  }
   return parts.join("+");
 }
 
 function formatShortcut(s: string): string {
-  return s.split("+").map((p) => {
-    if (p === "ctrl") return "Ctrl";
-    if (p === "shift") return "Shift";
-    if (p === "alt") return "Alt";
-    if (p === "meta") return "Meta";
-    if (p === " ") return "Space";
-    if (p === "enter") return "Enter";
-    if (p === "escape") return "Esc";
-    if (p === "arrowup") return "↑";
-    if (p === "arrowdown") return "↓";
-    if (p === "arrowleft") return "←";
-    if (p === "arrowright") return "→";
-    if (p === "tab") return "Tab";
-    if (p === "backspace") return "Bksp";
-    return p.toUpperCase();
-  }).join("+");
+  return s
+    .split("+")
+    .map((p) => {
+      if (p === "ctrl") return "Ctrl";
+      if (p === "shift") return "Shift";
+      if (p === "alt") return "Alt";
+      if (p === "meta") return "Meta";
+      if (p === " ") return "Space";
+      if (p === "enter") return "Enter";
+      if (p === "escape") return "Esc";
+      if (p === "arrowup") return "↑";
+      if (p === "arrowdown") return "↓";
+      if (p === "arrowleft") return "←";
+      if (p === "arrowright") return "→";
+      if (p === "tab") return "Tab";
+      if (p === "backspace") return "Bksp";
+      if (p === "delete") return "Del";
+      return p.toUpperCase();
+    })
+    .join("+");
 }
 
-export default function Controls() {
-  const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const [status, setStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
-
-  // OBS transition state
-  const [obsScenes, setObsScenes] = useState<ObsScene[]>([]);
-  const [obsTransitions, setObsTransitions] = useState<{ transitionName: string; transitionKind: string }[]>([]);
-  const [destSceneUuid, setDestSceneUuid] = useState<string | null>(null);
-  const [selectedTransition, setSelectedTransition] = useState("Cut");
-  const [ignoreConfig, setIgnoreConfig] = useState(false);
-  const [sceneTransitionEnabled, setSceneTransitionEnabled] = useState(false);
-  const obsClientRef = useRef<ObsWebSocketClient | null>(null);
-
-  // Fetch OBS scenes and transitions periodically
-  useEffect(() => {
-    if (state.broadcastMode !== "obs") return;
-    let mounted = true;
-    let initialFillDone = false;
-    async function fetchObsData() {
-      try {
-        const s = store.getState();
-        const client = new ObsWebSocketClient(s.obsUrl, s.obsPassword);
-        obsClientRef.current = client;
-        await client.connect();
-        const [scenes, transitions] = await Promise.all([
-          client.getSceneList(),
-          client.getTransitionList(),
-        ]);
-        if (!mounted) { client.disconnect(); return; }
-        setObsScenes(scenes);
-        if (transitions.length > 0 && !transitions.find(t => t.transitionName === selectedTransition)) {
-          setSelectedTransition(transitions[0].transitionName);
-        }
-        setObsTransitions(transitions);
-        if (!initialFillDone) {
-          initialFillDone = true;
-          try {
-            const preview = await client.getCurrentPreviewScene();
-            if (preview && mounted) setDestSceneUuid(preview.sceneUuid);
-          } catch {
-            try {
-              const program = await client.getCurrentProgramScene();
-              if (program && mounted) setDestSceneUuid(program.sceneUuid);
-            } catch {}
-          }
-        }
-        client.disconnect();
-      } catch {}
-    }
-    fetchObsData();
-    const id = setInterval(fetchObsData, 10000);
-    return () => { mounted = false; clearInterval(id); };
-  }, [state.broadcastMode]);
-
-  async function handleObsTransition() {
-    const uuid = destSceneUuid;
-    const transition = selectedTransition;
-    const skipConfig = ignoreConfig;
-    const doSceneSwitch = sceneTransitionEnabled;
-    if (!uuid || !transition) return;
-    const s = store.getState();
-    const client = new ObsWebSocketClient(s.obsUrl, s.obsPassword);
-    try {
-      await client.connect();
-      if (doSceneSwitch && !skipConfig) {
-        store.applyInputOverlayConfig(uuid);
-      } else if (!doSceneSwitch) {
-        store.transitionToLive();
-      }
-      if (doSceneSwitch) {
-        const sceneName = obsScenes.find(sc => sc.sceneUuid === uuid)?.sceneName;
-        let prevTransition: { transitionName: string; transitionDuration: number } | null = null;
-        try { prevTransition = await client.getCurrentSceneTransition(); } catch {}
-        await client.setCurrentSceneTransition(transition);
-        await client.setCurrentProgramScene(uuid, sceneName);
-        if (prevTransition) {
-          setTimeout(async () => {
-            try {
-              await client.setCurrentSceneTransition(prevTransition!.transitionName);
-              await client.setCurrentSceneTransitionDuration(prevTransition!.transitionDuration);
-            } catch {}
-          }, 1000);
-        }
-      }
-      client.disconnect();
-    } catch (err) {
-      console.error("OBS transition failed", err);
-    }
+function dispatchShortcut(action: string) {
+  let overlayId: string | null = null;
+  if (action === "__transition__") {
+    doTransition();
+    return;
   }
+  if (action.startsWith("__toggle__:")) {
+    overlayId = action.slice("__toggle__:".length);
+    const st = store.getState();
+    if ((st.addedOverlays ?? []).includes(overlayId)) store.togglePreview(overlayId);
+    else store.stageOverlay(overlayId);
+  } else if (action.startsWith("__prop_toggle__:")) {
+    const [, id, propKey] = action.split(":");
+    overlayId = id;
+    const cur = store.getState().previewOverlayProps[id]?.[propKey];
+    store.setOverlayProp(id, propKey, !cur);
+  } else if (action.startsWith("__action__:")) {
+    const [, id, propKey] = action.split(":");
+    overlayId = id;
+    store.runPropAction(id, propKey);
+  } else {
+    overlayId = action;
+    const st = store.getState();
+    if ((st.addedOverlays ?? []).includes(overlayId)) store.togglePreview(overlayId);
+    else store.stageOverlay(overlayId);
+  }
+  if (overlayId) emitFlash(overlayId);
+}
 
+// ---- sidebar flash: momentarily highlight the overlay row that a shortcut touched ----
+const flashListeners = new Set<(id: string) => void>();
 
+function subscribeFlash(fn: (id: string) => void) {
+  flashListeners.add(fn);
+  return () => {
+    flashListeners.delete(fn);
+  };
+}
 
-  useEffect(() => {
-    async function connect() {
-      const mode = store.getState().broadcastMode;
-      if (mode === "obs") {
-        setStatus(store.getState().obsConnected ? "connected" : "disconnected");
-        return;
-      }
-      try {
-        const res = await fetch("/api/vmix");
-        if (!res.ok) throw new Error("Not OK");
-        const text = await res.text();
-        setStatus(text.includes("<vmix") ? "connected" : "disconnected");
-      } catch {
-        setStatus("disconnected");
-      }
-    }
-    connect();
-    const interval = setInterval(connect, 10000);
-    return () => clearInterval(interval);
-  }, []);
+function emitFlash(id: string) {
+  flashListeners.forEach((fn) => fn(id));
+}
 
-  useEffect(() => {
-    function onStorage(e: StorageEvent) {
-      if (e.key !== STORAGE_KEY) return;
-      const raw = e.newValue;
-      if (!raw) return;
-      try {
-        const parsed = JSON.parse(raw) as AppState;
-        store.subscribe(() => {})(); // force store to stay fresh
-        // Force re-render by notifying store listeners
-      } catch {}
-    }
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+function doTransition() {
+  const nextKey = store.getState().nextSourceKey ?? null;
+  if (nextKey) {
+    goTransition(nextKey);
+    store.setNextSourceKey(null);
+  }
+  store.transitionToLive();
+}
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.repeat) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const shortcut = eventToShortcut(e);
-      const action = state.keybinds[shortcut];
-      if (!action) return;
-      if (action === "__transition__") {
-        store.transitionToLive();
-      } else if (action.startsWith("__action__:")) {
-        const parts = action.split(":");
-        if (parts.length === 3) {
-          executeAction(parts[1], parts[2]);
-        }
-      } else if (action.startsWith("__prop_toggle__:")) {
-        const parts = action.split(":");
-        if (parts.length === 3) {
-          const current = store.getState().previewOverlayProps[parts[1]]?.[parts[2]] ?? false;
-          store.setOverlayProp(parts[1], parts[2], !current);
-        }
-      } else {
-        store.togglePreview(action);
-      }
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [state.keybinds]);
+function StatusChip() {
+  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
+  const vmix = useVmixState();
+  const obs = useObsState();
+  const socketStatus = useSocketStatus();
+  const isObs = state.broadcastMode === "obs";
+
+  const serverConnected = isObs ? obs.connected : vmix.connected;
+  const connected = socketStatus === "connected" && serverConnected;
+  const url = isObs ? (obs.url || state.obsUrl || "ws://localhost:4455") : vmix.url || DEFAULT_VMIX_URL;
 
   return (
-    <div className="flex flex-col h-full bg-zinc-950 text-zinc-100">
-      <header className="flex items-center justify-between px-4 h-12 border-b border-zinc-800 bg-zinc-900 shrink-0">
-        <div className="flex items-center gap-4">
-          <div
-            className={`w-2.5 h-2.5 rounded-full ${
-              status === "connected"
-                ? "bg-green-500"
-                : status === "connecting"
-                ? "bg-yellow-500"
-                : "bg-red-500"
-            }`}
-          />
-          <a href="/" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Dashboard</a>
-          <span className="text-sm text-zinc-100">Controls</span>
-          <a href="/inputs" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">{state.broadcastMode === "obs" ? "Scenes" : "Inputs"}</a>
-          <a href="/streamout" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Stream Output &rarr;</a>
-          <a href="/settings" className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">Settings</a>
-        </div>
-      </header>
+    <Badge
+      variant="outline"
+      title={connected ? "Connected" : "Disconnected"}
+      className="border-zinc-800 bg-zinc-900 text-zinc-200 gap-1.5 px-2.5 h-6 rounded-md font-normal"
+    >
+      <span className={`size-2 rounded-full ${connected ? "bg-emerald-500" : socketStatus === "connected" ? "bg-red-500" : "bg-yellow-400 animate-pulse"}`} />
+      <span className="text-[10px]">{isObs ? "OBS" : "vMix"}</span>
+      <span className="text-[10px] text-zinc-500 font-mono">{url}</span>
+    </Badge>
+  );
+}
 
-      <div className="flex-1 flex flex-col p-4 gap-4 min-h-0">
-        <div className="flex gap-4 flex-shrink-0 min-h-0">
-          <PreviewPane label="PREVIEW"
-            overlays={state.preview}
-            overlayProps={state.previewOverlayProps}
-          />
-          {state.broadcastMode === "obs" ? (
-            <div className="flex flex-col items-center gap-2 min-w-[180px]">
-              <button
-                onClick={destSceneUuid ? handleObsTransition : undefined}
-                className={`px-6 py-3 rounded-lg font-semibold text-sm transition-colors whitespace-nowrap w-full ${
-                  destSceneUuid
-                    ? "bg-emerald-600 hover:bg-emerald-500"
-                    : "bg-zinc-700 text-zinc-400 cursor-not-allowed"
-                }`}
-                disabled={!destSceneUuid}
-              >
-                ▶ TRANSITION
-              </button>
-              <TransitionKeybind state={state} />
-              <select
-                value={selectedTransition}
-                onChange={(e) => setSelectedTransition(e.target.value)}
-                className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 focus:outline-none focus:border-zinc-500"
-              >
-                {obsTransitions.map((t) => (
-                  <option key={t.transitionName} value={t.transitionName}>{t.transitionName}</option>
-                ))}
-              </select>
-              <select
-                value={destSceneUuid ?? ""}
-                onChange={(e) => setDestSceneUuid(e.target.value || null)}
-                className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 focus:outline-none focus:border-zinc-500"
-              >
-                <option value="" disabled>Select scene...</option>
-                {obsScenes.map((s) => (
-                  <option key={s.sceneUuid} value={s.sceneUuid}>{s.sceneName}</option>
-                ))}
-              </select>
-              <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer w-full">
-                <button
-                  onClick={() => setIgnoreConfig(!ignoreConfig)}
-                  className={`w-6 h-3.5 rounded-full transition-colors relative shrink-0 ${
-                    ignoreConfig ? "bg-amber-600" : "bg-zinc-700"
-                  }`}
-                >
-                  <div
-                    className={`w-2.5 h-2.5 rounded-full bg-white absolute top-0.5 transition-transform ${
-                      ignoreConfig ? "translate-x-3" : "translate-x-0.5"
-                    }`}
-                  />
-                </button>
-                Ignore Config
-              </label>
-              <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer w-full">
-                <button
-                  onClick={() => setSceneTransitionEnabled(!sceneTransitionEnabled)}
-                  className={`w-6 h-3.5 rounded-full transition-colors relative shrink-0 ${
-                    sceneTransitionEnabled ? "bg-emerald-600" : "bg-zinc-700"
-                  }`}
-                >
-                  <div
-                    className={`w-2.5 h-2.5 rounded-full bg-white absolute top-0.5 transition-transform ${
-                      sceneTransitionEnabled ? "translate-x-3" : "translate-x-0.5"
-                    }`}
-                  />
-                </button>
-                Scene Transition
-              </label>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-2">
-              <button
-                onClick={() => store.transitionToLive()}
-                className="px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm transition-colors whitespace-nowrap"
-              >
-                ▶ TRANSITION
-              </button>
-              <TransitionKeybind state={state} />
-            </div>
-          )}
-          <PreviewPane label="LIVE" overlays={state.live} overlayProps={state.liveOverlayProps} />
-        </div>
+type BroadItem = {
+  key: string;
+  label: string;
+  subtitle: string;
+  number?: number;
+  isLive: boolean;
+};
 
-        <div className="flex-1 min-h-0 overflow-y-auto">
-          <OverlayList state={state} />
-        </div>
+function ScenesInputsPanel() {
+  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
+  const vmix = useVmixState();
+  const obs = useObsState();
+  const isObs = state.broadcastMode === "obs";
+  const [configFor, setConfigFor] = useState<BroadItem | null>(null);
+  const nextKey = state.nextSourceKey ?? null;
+
+  const items: BroadItem[] = isObs
+    ? obs.scenes.map((s: HubScene, idx: number) => ({
+        key: s.sceneUuid,
+        label: s.sceneName,
+        subtitle: "Scene",
+        number: idx + 1,
+        isLive: s.sceneUuid === obs.programSceneUuid,
+      }))
+    : vmix.inputs.map((i: HubVmixInput) => ({
+        key: i.key,
+        label: i.title,
+        subtitle: i.type,
+        number: i.number,
+        isLive: i.key === vmix.activeInputKey,
+      }));
+
+  const status: "connecting" | "connected" | "disconnected" = isObs
+    ? obs.connected
+      ? "connected"
+      : "connecting"
+    : vmix.connected
+    ? "connected"
+    : "disconnected";
+
+  return (
+    <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex items-center justify-between px-3 pt-3 shrink-0">
+        <span className="text-xs text-zinc-500 font-medium">
+          {isObs ? "Scenes" : "Inputs"} ({items.length})
+        </span>
+        <span className="text-[9px] text-zinc-600">Click a row to set as the next source</span>
       </div>
+      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5">
+        {items.map((item) => {
+          const isPreview = item.key === nextKey;
+          return (
+          <div
+            key={item.key}
+            onClick={() => {
+              store.setNextSourceKey(item.key);
+              store.previewInputOverlayConfig(item.key);
+              selectPreview(item.key);
+            }}
+            title={`Set as next source and transition to ${item.label}`}
+            className={`group relative flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs transition-colors cursor-pointer select-none ${
+              isPreview
+                ? "bg-zinc-800 ring-1 ring-sky-500/60"
+                : "hover:bg-zinc-800/70"
+            }`}
+          >
+            <span className={`size-2 rounded-full shrink-0 ${item.isLive ? "bg-emerald-500" : "bg-zinc-700"}`} />
+            {item.number != null && (
+              <span className="text-zinc-500 w-6 shrink-0 text-[10px]">#{item.number}</span>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-zinc-200">{item.label}</div>
+              <div className="text-zinc-600 text-[10px] truncate">{item.subtitle}</div>
+            </div>
+            {isPreview && !item.isLive && (
+              <span className="text-[9px] px-1 py-0.5 rounded bg-sky-900/50 text-sky-400 shrink-0">NEXT</span>
+            )}
+            {!!state.inputOverlayConfigs[item.key] && !item.isLive && (
+              <span className="text-[9px] px-1 py-0.5 rounded bg-amber-900/50 text-amber-400 shrink-0">CFG</span>
+            )}
+            {item.isLive && (
+              <span className="text-[9px] px-1 py-0.5 rounded bg-emerald-900/50 text-emerald-400 shrink-0">LIVE</span>
+            )}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfigFor(item);
+              }}
+              title={`Configure ${item.label}`}
+              className="p-1 rounded text-zinc-500 hover:text-white hover:bg-zinc-700 transition-colors shrink-0 opacity-0 group-hover:opacity-100"
+            >
+              <Settings className="size-3.5" />
+            </button>
+          </div>
+          );
+        })}
+        {items.length === 0 && status === "connected" && (
+          <div className="px-2 py-1.5 text-xs text-zinc-600">{isObs ? "No scenes found" : "No inputs found"}</div>
+        )}
+        {status === "disconnected" && (
+          <div className="px-2 py-1.5 text-xs text-red-500">{isObs ? "OBS not connected" : "vMix not connected"}</div>
+        )}
+      </div>
+      <SceneConfigDialog
+        itemKey={configFor?.key ?? ""}
+        itemLabel={configFor?.label ?? ""}
+        isScene={isObs}
+        open={configFor != null}
+        onOpenChange={(open) => {
+          if (!open) setConfigFor(null);
+        }}
+      />
     </div>
   );
 }
 
-function PreviewPane({ label, overlays: overlayStates, overlayProps }: { label: string; overlays: AppState["preview"]; overlayProps: Record<string, Record<string, any>> }) {
-  const loaded = useRef(false);
-  const [, force] = useState(0);
+function useProgramBuses() {
+  const mode = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot).broadcastMode;
+  const vmix = useVmixState();
+  const obs = useObsState();
 
-  useEffect(() => {
-    Promise.all(overlays.map((o) => o.import())).then(() => {
-      loaded.current = true;
-      force((n) => n + 1);
-    });
-  }, []);
+  if (mode === "obs") {
+    const indexOf = (uuid: string | null) =>
+      uuid ? obs.scenes.findIndex((s) => s.sceneUuid === uuid) + 1 : 0;
+    return {
+      preview: obs.previewSceneUuid ? indexOf(obs.previewSceneUuid) : null,
+      live: obs.programSceneUuid ? indexOf(obs.programSceneUuid) : null,
+    };
+  }
 
-  const enabled = overlayStates.filter((s) => s.enabled);
-  const sorted = enabled
-    .map((s) => ({ state: s, config: overlays.find((o) => o.id === s.id)! }))
-    .filter((x) => x.config)
-    .sort((a, b) => b.config.priority - a.config.priority);
+  return { preview: vmix.previewInputNumber ?? null, live: vmix.activeInputNumber ?? null };
+}
 
+function StreamOutputPane({ label, src, hint }: { label: string; src: string | null; hint?: string }) {
   return (
     <div className="flex-1 flex flex-col min-w-0">
       <div className="text-[10px] tracking-widest text-zinc-500 mb-1.5 px-0.5">{label}</div>
-      <div className="relative w-full flex-1 bg-zinc-900 rounded-lg overflow-hidden" style={{ aspectRatio: "16/9" }}>
-        {loaded.current &&
-          sorted.map(({ state: s, config }) => (
-            <OverlayLayer key={s.id} config={config} offsetX={s.offsetX} offsetY={s.offsetY} overlayProps={overlayProps[config.id] ?? {}} />
-          ))}
-      </div>
-    </div>
-  );
-}
-
-function OverlayLayer({
-  config,
-  offsetX,
-  offsetY,
-  overlayProps,
-}: {
-  config: (typeof overlays)[number];
-  offsetX: number;
-  offsetY: number;
-  overlayProps: Record<string, any>;
-}) {
-  const [Component, setComponent] = useState<React.ComponentType<any> | null>(null);
-
-  useEffect(() => {
-    config.import().then((mod) => setComponent(() => mod.default));
-  }, [config]);
-
-  return (
-    <div
-      className="absolute inset-0"
-      style={{ zIndex: config.priority, transform: `translate(${offsetX}px, ${offsetY}px)` }}
-    >
-      {Component && <Component phase="entered" {...overlayProps} />}
-    </div>
-  );
-}
-
-function OverlayList({ state }: { state: AppState }) {
-  return (
-    <div className="shrink-0">
-      <div className="text-xs text-zinc-500 mb-2">Overlay Controls</div>
-      <div className="grid grid-cols-1 gap-2">
-        {overlays.map((overlay) => {
-          const previewState = state.preview.find((s) => s.id === overlay.id)!;
-          const liveState = state.live.find((s) => s.id === overlay.id)!;
-          const bindKey = Object.entries(state.keybinds).find(([, v]) => v === overlay.id)?.[0] ?? null;
-          return (
-            <OverlayRow
-              key={overlay.id}
-              overlay={overlay}
-              previewState={previewState}
-              liveState={liveState}
-              bindKey={bindKey}
-              overlayProps={state.previewOverlayProps[overlay.id] ?? {}}
-            />
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function OverlayRow({
-  overlay,
-  previewState,
-  liveState,
-  bindKey,
-  overlayProps,
-}: {
-  overlay: (typeof overlays)[number];
-  previewState: AppState["preview"][number];
-  liveState: AppState["live"][number];
-  bindKey: string | null;
-  overlayProps: Record<string, any>;
-}) {
-  const [capturing, setCapturing] = useState(false);
-  const [showProps, setShowProps] = useState(false);
-  const switchRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!capturing) return;
-    function onKey(e: KeyboardEvent) {
-      const shortcut = eventToShortcut(e);
-      if (!shortcut) return;
-      e.preventDefault();
-      store.setKeybind(shortcut, overlay.id);
-      setCapturing(false);
-      switchRef.current?.focus();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [capturing, overlay.id]);
-
-  const hasProps = overlay.props && overlay.props.length > 0;
-
-  return (
-    <div className="flex flex-col rounded-lg bg-zinc-900 border border-zinc-800">
-      <div className="flex items-center gap-3 px-3 py-2">
-        <div className="relative shrink-0">
-          <button
-            ref={switchRef}
-            onClick={() => {
-              if (capturing) return;
-              store.togglePreview(overlay.id);
-            }}
-            onDoubleClick={() => setCapturing(true)}
-            className={`w-8 h-5 rounded-full transition-colors relative ${
-              previewState.enabled ? "bg-emerald-600" : "bg-zinc-700"
-            }`}
-          >
-            <div
-              className={`w-3.5 h-3.5 rounded-full bg-white absolute top-0.5 flex items-center justify-center transition-transform ${
-                previewState.enabled ? "translate-x-4" : "translate-x-0.5"
-              }`}
-            >
-              {capturing ? (
-                <span className="text-[6px] font-bold text-zinc-800">?</span>
-              ) : bindKey && bindKey.length <= 2 ? (
-                <span className="text-[6px] font-bold text-zinc-800">{formatShortcut(bindKey)}</span>
-              ) : null}
-            </div>
-          </button>
-          {capturing && <span className="absolute -bottom-3.5 left-0 text-[8px] text-zinc-400 whitespace-nowrap">press a key</span>}
-          {bindKey && !capturing && (
-            <button
-              onClick={() => store.setKeybind(bindKey, null)}
-              className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-zinc-700 hover:bg-zinc-500 text-[8px] text-zinc-300 flex items-center justify-center leading-none"
-            >
-              &times;
-            </button>
-          )}
-        </div>
-
-        {bindKey && !capturing && (
-          <kbd className="text-[9px] px-1 py-[1px] bg-zinc-800 rounded text-zinc-400 font-mono shrink-0 max-w-[80px] truncate">
-            {formatShortcut(bindKey)}
-          </kbd>
-        )}
-
-        <div className="flex-1 min-w-0">
-          <div className="text-sm font-medium truncate">{overlay.name}</div>
-          <div className="text-[10px] text-zinc-500">
-            {overlay.position} &middot; P{overlay.priority}
-            {liveState.enabled && !previewState.enabled && (
-              <span className="text-amber-500 ml-2">(live)</span>
-            )}
+      <div className="relative w-full aspect-video bg-zinc-900 overflow-hidden">
+        {src != null ? (
+          <iframe src={src} title={label} className="absolute inset-0 w-full h-full border-0" />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-600">
+            No {label.toLowerCase()} source
           </div>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] text-zinc-600">X</span>
-          <input
-            type="number"
-            value={previewState.offsetX}
-            onChange={(e) => store.setPreviewOffset(overlay.id, Number(e.target.value), previewState.offsetY)}
-            className="w-14 h-7 bg-zinc-800 rounded text-xs text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500"
-          />
-          <span className="text-[10px] text-zinc-600">Y</span>
-          <input
-            type="number"
-            value={previewState.offsetY}
-            onChange={(e) => store.setPreviewOffset(overlay.id, previewState.offsetX, Number(e.target.value))}
-            className="w-14 h-7 bg-zinc-800 rounded text-xs text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500"
-          />
-        </div>
-
-        {hasProps && (
-          <button
-            onClick={() => setShowProps(!showProps)}
-            className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors shrink-0"
-          >
-            {showProps ? "Props ▲" : "Props ▼"}
-          </button>
+        )}
+        {hint && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <span className="px-2 py-1 rounded bg-zinc-950/70 text-[11px] text-zinc-500">{hint}</span>
+          </div>
         )}
       </div>
+    </div>
+  );
+}
 
-      {hasProps && showProps && (
-        <div className="px-3 pb-2 pt-0 border-t border-zinc-800 mt-1">
-          <PropEditor overlay={overlay} overlayProps={overlayProps} />
+function OverlayThumb({
+  id,
+  props,
+  className,
+}: {
+  id: string;
+  props: Record<string, any>;
+  className?: string;
+}) {
+  const [Component, setComponent] = useState<React.ComponentType | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    overlayImports[id]().then((mod) => {
+      if (alive) setComponent(() => mod.default ?? mod);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  return (
+    <div className={cn("relative overflow-hidden bg-zinc-950", className)}>
+      {Component ? (
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          <Component {...props} />
+        </div>
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="w-3 h-3 rounded-full border-2 border-zinc-700 border-t-zinc-400 animate-spin" />
         </div>
       )}
     </div>
   );
 }
 
-function PropEditor({
-  overlay,
-  overlayProps,
-}: {
-  overlay: (typeof overlays)[number];
-  overlayProps: Record<string, any>;
-}) {
-  const defs = overlay.props;
-  if (!defs) return null;
+function KeybindInput({ action, state }: { action: string; state: AppState }) {
+  const [capturing, setCapturing] = useState(false);
+  const binding = Object.entries(state.keybinds).find(([, v]) => v === action)?.[0] ?? null;
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const short = eventToShortcut(e);
+    if (short) {
+      store.setKeybind(short, action);
+      setCapturing(false);
+      (e.target as HTMLElement).blur();
+    }
+  }
 
   return (
-    <div className="pt-2 space-y-1.5">
-      {defs.map((prop) => (
-        <PropInput
-          key={prop.key}
-          prop={prop}
-          overlay={overlay}
-          value={overlayProps[prop.key] ?? prop.default}
-          onChange={(val) => store.setOverlayProp(overlay.id, prop.key, val)}
+    <div className="flex items-center gap-1 shrink-0">
+      <input
+        readOnly
+        value={capturing ? "press keys…" : binding ? formatShortcut(binding) : ""}
+        placeholder="key"
+        title="Click, then press a key or combo"
+        onFocus={() => setCapturing(true)}
+        onBlur={() => setCapturing(false)}
+        onKeyDown={onKeyDown}
+        className={cn(
+          "h-6 w-20 rounded bg-zinc-800 text-[10px] text-center text-zinc-300 border focus:outline-none cursor-pointer",
+          capturing ? "border-emerald-600" : "border-zinc-700",
+          binding && "uppercase"
+        )}
+      />
+      {binding && (
+        <button
+          onClick={() => store.clearKeybind(action)}
+          className="text-zinc-600 hover:text-zinc-400 text-[10px] shrink-0"
+        >
+          &times;
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PropField({
+  overlayId,
+  prop,
+  value,
+  onValue,
+}: {
+  overlayId: string;
+  prop: PropDefinition;
+  value: any;
+  onValue: (v: any) => void;
+}) {
+  const base =
+    "h-7 bg-zinc-800 rounded text-xs text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500";
+  const fallback = prop.default;
+
+  switch (prop.type) {
+    case "number":
+      return (
+        <input
+          type="number"
+          value={value ?? fallback ?? 0}
+          min={prop.min}
+          max={prop.max}
+          step={prop.step}
+          onChange={(e) => onValue(Number(e.target.value))}
+          className={`${base} w-full px-1.5 text-center`}
+        />
+      );
+    case "boolean":
+      return (
+        <button
+          onClick={() => onValue(!value)}
+          className={`w-9 h-5 rounded-full relative transition-colors ${value ? "bg-emerald-600" : "bg-zinc-700"}`}
+        >
+          <span
+            className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+              value ? "translate-x-[18px]" : "translate-x-0.5"
+            }`}
+          />
+        </button>
+      );
+    case "color":
+      return (
+        <input
+          type="color"
+          value={value ?? fallback ?? "#000000"}
+          onChange={(e) => onValue(e.target.value)}
+          className="h-7 w-12 bg-zinc-800 rounded border border-zinc-700 cursor-pointer"
+        />
+      );
+    case "select":
+      return (
+        <select
+          value={value ?? ""}
+          onChange={(e) => onValue(e.target.value)}
+          className={`${base} w-full px-1`}
+        >
+          {(prop.options ?? []).map((opt) => (
+            <option key={String(opt.value)} value={opt.value as any}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      );
+    case "string":
+    default:
+      return (
+        <Input
+          value={value ?? ""}
+          onChange={(e) => onValue(e.target.value)}
+          className="h-7 bg-zinc-800 border-zinc-700 text-zinc-300 text-xs w-full px-2"
+        />
+      );
+  }
+}
+
+function ShortcutRow({ label, action, state }: { label: string; action: string; state: AppState }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[11px] text-zinc-400 truncate flex-1">{label}</span>
+      <KeybindInput action={action} state={state} />
+    </div>
+  );
+}
+
+function OverlayPropsEditor({ overlay, state }: { overlay: (typeof overlays)[number]; state: AppState }) {
+  const props = state.previewOverlayProps[overlay.id] ?? {};
+  const bindable = (overlay.props ?? []).filter((p) => p.type === "button" || p.type === "boolean");
+
+  return (
+    <div className="space-y-2">
+      {(overlay.props ?? []).filter((p) => p.type !== "button").length > 0 && (
+        <>
+          <div className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider">Props</div>
+          {(overlay.props ?? [])
+            .filter((p) => p.type !== "button")
+            .map((p) => (
+              <div key={p.key} className="flex items-center justify-between gap-2">
+                <label className="text-[11px] text-zinc-400 shrink-0 flex-1 truncate" title={p.key}>
+                  {p.label}
+                </label>
+                <div className="w-28 shrink-0">
+                  <PropField
+                    overlayId={overlay.id}
+                    prop={p}
+                    value={props[p.key]}
+                    onValue={(v) => store.setOverlayProp(overlay.id, p.key, v)}
+                  />
+                </div>
+              </div>
+            ))}
+        </>
+      )}
+
+      {(overlay.props ?? []).filter((p) => p.type === "button").map((p) => (
+        <Button
+          key={p.key}
+          onClick={() => store.runPropAction(overlay.id, p.key)}
+          size="sm"
+          variant="ghost"
+          className="bg-zinc-800 text-zinc-200 hover:bg-zinc-700 w-full"
+        >
+          {p.label}
+        </Button>
+      ))}
+
+      <div className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider pt-1">Shortcuts</div>
+      <ShortcutRow label="Toggle visibility" action={`__toggle__:${overlay.id}`} state={state} />
+      {bindable.map((p) => (
+        <ShortcutRow
+          key={p.key}
+          label={p.label}
+          action={p.type === "button" ? `__action__:${overlay.id}:${p.key}` : `__prop_toggle__:${overlay.id}:${p.key}`}
+          state={state}
         />
       ))}
     </div>
   );
 }
 
-function PropInput({
-  prop,
+function OverlayPropDialog({
   overlay,
-  value,
-  onChange,
+  open,
+  onOpenChange,
 }: {
-  prop: PropDefinition;
   overlay: (typeof overlays)[number];
-  value: any;
-  onChange: (val: any) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [actionCapturing, setActionCapturing] = useState(false);
-
-  const actionBindKey = useMemo(() => {
-    const prefix = prop.type === "button" ? "__action__" : "__prop_toggle__";
-    return Object.entries(store.getState().keybinds).find(
-      ([, v]) => v === `${prefix}:${overlay.id}:${prop.key}`
-    )?.[0] ?? null;
-  }, [prop.type, prop.key, overlay.id]);
-
-  const handleActionKeyCapture = useCallback(
-    (e: React.KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (actionCapturing) {
-        const shortcut = eventToShortcut(e);
-        if (!shortcut) return;
-        const prefix = prop.type === "button" ? "__action__" : "__prop_toggle__";
-        store.setKeybind(shortcut, `${prefix}:${overlay.id}:${prop.key}`);
-        setActionCapturing(false);
-      }
-    },
-    [actionCapturing, overlay.id, prop.key, prop.type]
-  );
+  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
 
   return (
-    <div className="flex items-center gap-2">
-      <label className="text-[10px] text-zinc-500 w-16 shrink-0">{prop.label}</label>
-      {prop.type === "string" && (
-        <input
-          type="text"
-          value={value ?? ""}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-7 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 focus:outline-none focus:border-zinc-500 flex-1"
-        />
-      )}
-      {prop.type === "number" && (
-        <input
-          type="number"
-          value={value ?? 0}
-          min={prop.min}
-          max={prop.max}
-          step={prop.step}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="h-7 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 focus:outline-none focus:border-zinc-500 w-20"
-        />
-      )}
-      {prop.type === "boolean" && (
-        <>
-          <button
-            onClick={() => onChange(!value)}
-            className={`w-8 h-4 rounded-full transition-colors relative ${
-              value ? "bg-emerald-600" : "bg-zinc-700"
-            }`}
-          >
-            <div
-              className={`w-3 h-3 rounded-full bg-white absolute top-0.5 transition-transform ${
-                value ? "translate-x-4" : "translate-x-0.5"
-              }`}
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton
+        className="sm:max-w-lg bg-zinc-900 text-zinc-100 ring-zinc-800"
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-zinc-100">
+            <OverlayThumb
+              id={overlay.id}
+              props={state.previewOverlayProps[overlay.id] ?? {}}
+              className="w-10 h-6 rounded ring-1 ring-zinc-800"
             />
-          </button>
-          <div className="flex items-center gap-1">
-            <input
-              readOnly
-              value={actionCapturing ? "..." : formatShortcut(actionBindKey ?? "")}
-              placeholder="key"
-              onFocus={() => setActionCapturing(true)}
-              onBlur={() => setTimeout(() => setActionCapturing(false), 200)}
-              onKeyDown={handleActionKeyCapture}
-              className="w-14 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 cursor-pointer"
-            />
-            {actionBindKey && (
-              <button
-                onClick={() => store.setKeybind(actionBindKey, null)}
-                className="text-zinc-600 hover:text-zinc-400 text-xs"
-              >
-                &times;
-              </button>
-            )}
+            {overlay.name}
+          </DialogTitle>
+          <DialogDescription className="text-zinc-500">
+            {overlay.description} · {overlay.position} · P{overlay.priority}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[55vh] overflow-y-auto">
+          <OverlayPropsEditor overlay={overlay} state={state} />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TransitionShortcutDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton
+        className="bg-zinc-900 text-zinc-100 ring-zinc-800"
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-zinc-100">
+            <ArrowRight className="size-4 text-emerald-400" />
+            Transition shortcut
+          </DialogTitle>
+          <DialogDescription className="text-zinc-500">
+            Bind a keyboard shortcut that triggers the preview → live transition.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-2">
+          <span className="text-xs text-zinc-300">Trigger transition</span>
+          <KeybindInput action="__transition__" state={state} />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SidebarRow({
+  overlay,
+  state,
+  expanded,
+  onToggle,
+  flash,
+}: {
+  overlay: (typeof overlays)[number];
+  state: AppState;
+  expanded: boolean;
+  onToggle: () => void;
+  flash?: boolean;
+}) {
+  const props = state.previewOverlayProps[overlay.id] ?? {};
+  const st = state.preview.find((s) => s.id === overlay.id);
+  const enabled = !!st?.enabled;
+
+  return (
+    <div
+      className={`rounded-lg border overflow-hidden transition-shadow ${
+        flash
+          ? "border-emerald-400 shadow-[0_0_0_1px_rgba(52,211,153,0.7),0_0_12px_rgba(52,211,153,0.35)]"
+          : "border-zinc-800 bg-zinc-900"
+      }`}
+    >
+      <div
+        className="flex items-center gap-1.5 px-1.5 py-1.5 cursor-pointer select-none"
+        onClick={onToggle}
+      >
+        <OverlayThumb id={overlay.id} props={props} className="w-12 h-8 rounded-md ring-1 ring-zinc-800 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-medium truncate text-zinc-200">{overlay.name}</div>
+          <div className="text-[9px] text-zinc-500">
+            {enabled ? "shown" : "hidden"} · {overlay.position}
           </div>
-        </>
-      )}
-      {prop.type === "color" && (
-        <input
-          type="color"
-          value={value ?? "#000000"}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-7 w-10 bg-zinc-800 rounded border border-zinc-700 cursor-pointer"
-        />
-      )}
-      {prop.type === "select" && prop.options && (
-        <select
-          value={value ?? ""}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-7 bg-zinc-800 rounded text-xs text-zinc-300 px-1 border border-zinc-700 focus:outline-none focus:border-zinc-500 flex-1"
+        </div>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            store.togglePreview(overlay.id);
+          }}
+          title={enabled ? "Hide" : "Show"}
+          className={`p-1 rounded hover:bg-zinc-800 transition-colors ${enabled ? "text-emerald-400" : "text-zinc-500"}`}
         >
-          {prop.options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      )}
-      {prop.type === "button" && (
-        <>
-          <button
-            onClick={() => executeAction(overlay.id, prop.key)}
-            className="h-7 px-3 rounded bg-zinc-700 hover:bg-zinc-600 text-xs text-zinc-200 transition-colors"
-          >
-            {prop.label}
-          </button>
-          <div className="flex items-center gap-1">
-            <input
-              readOnly
-              value={actionCapturing ? "..." : formatShortcut(actionBindKey ?? "")}
-              placeholder="key"
-              onFocus={() => setActionCapturing(true)}
-              onBlur={() => setTimeout(() => setActionCapturing(false), 200)}
-              onKeyDown={handleActionKeyCapture}
-              className="w-14 h-7 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 cursor-pointer"
-            />
-            {actionBindKey && (
-              <button
-                onClick={() => store.setKeybind(actionBindKey, null)}
-                className="text-zinc-600 hover:text-zinc-400 text-xs"
-              >
-                &times;
-              </button>
-            )}
-          </div>
-        </>
+          {enabled ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+        </button>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            store.unstageOverlay(overlay.id);
+          }}
+          title="Remove"
+          className="p-1 rounded text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-colors"
+        >
+          <Trash2 className="size-3.5" />
+        </button>
+      </div>
+      {expanded && (
+        <div className="border-t border-zinc-800 p-2 max-h-72 overflow-y-auto">
+          <OverlayPropsEditor overlay={overlay} state={state} />
+        </div>
       )}
     </div>
   );
 }
 
-function TransitionKeybind({ state }: { state: AppState }) {
-  const [capturing, setCapturing] = useState(false);
-  const bindKey = Object.entries(state.keybinds).find(([, v]) => v === "__transition__")?.[0] ?? null;
+function SidebarPanel() {
+  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const active = overlays.filter((o) => {
+    if ((state.addedOverlays ?? []).includes(o.id)) return true;
+    const st = state.preview.find((s) => s.id === o.id);
+    return !!st?.enabled;
+  });
 
-  const handleKeyCapture = useCallback(
-    (e: React.KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (capturing) {
-        const shortcut = eventToShortcut(e);
-        if (!shortcut) return;
-        store.setKeybind(shortcut, "__transition__");
-        setCapturing(false);
+  useEffect(() => {
+    const unsub = subscribeFlash((id) => {
+      if (!active.some((o) => o.id === id)) return;
+      setFlashId(id);
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = setTimeout(() => setFlashId(null), 1000);
+    });
+    return () => {
+      unsub();
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, [active]);
+
+  return (
+    <div className="h-full flex flex-col">
+      <div className="px-3 pt-3 pb-1.5 text-xs text-zinc-500 font-medium">Overlays ({active.length})</div>
+      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
+        {active.length === 0 && (
+          <div className="px-2 py-1.5 text-xs text-zinc-600">
+            Click an overlay in the bottom panel to stage it.
+          </div>
+        )}
+        {active.map((o) => (
+          <SidebarRow
+            key={o.id}
+            overlay={o}
+            state={state}
+            expanded={expandedId === o.id}
+            onToggle={() => setExpandedId(expandedId === o.id ? null : o.id)}
+            flash={flashId === o.id}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function OverlayChip({ overlay }: { overlay: (typeof overlays)[number] }) {
+  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
+  const staged = (state.addedOverlays ?? []).includes(overlay.id);
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  return (
+    <div className="relative group shrink-0">
+      <button
+        onClick={() => store.stageOverlay(overlay.id)}
+        title={overlay.description}
+        className={`flex items-center gap-2 pl-1 pr-3 h-10 rounded-lg border bg-zinc-900 text-zinc-200 transition-colors hover:bg-zinc-800 ${
+          staged ? "border-emerald-500/40" : "border-zinc-800"
+        }`}
+      >
+        <OverlayThumb
+          id={overlay.id}
+          props={state.previewOverlayProps[overlay.id] ?? {}}
+          className="w-16 h-9 rounded-md ring-1 ring-zinc-800"
+        />
+        <span className="text-xs font-medium">{overlay.name}</span>
+        {staged && <Check className="size-3 text-emerald-400" />}
+      </button>
+      <button
+        onClick={() => setDialogOpen(true)}
+        title={`Configure ${overlay.name}`}
+        className="absolute -top-1.5 -right-1.5 p-1 rounded-full bg-zinc-800 ring-1 ring-zinc-700 text-zinc-300 opacity-0 group-hover:opacity-100 transition-opacity hover:text-white"
+      >
+        <Settings className="size-3" />
+      </button>
+      <OverlayPropDialog overlay={overlay} open={dialogOpen} onOpenChange={setDialogOpen} />
+    </div>
+  );
+}
+
+export default function ControlsPage() {
+  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    loadStored(SIDEBAR_KEY, DEFAULT_SIDEBAR_WIDTH, 140, 480)
+  );
+  const [panelHeight, setPanelHeight] = useState(() =>
+    loadStored(PANEL_KEY, DEFAULT_PANEL_HEIGHT, 80, 600)
+  );
+  const [query, setQuery] = useState("");
+  const [scenesWidth, setScenesWidth] = useState(() =>
+    loadStored(SCENES_KEY, DEFAULT_SCENES_WIDTH, 160, 480)
+  );
+  const [transitionDialogOpen, setTransitionDialogOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const buses = useProgramBuses();
+  const stagedCount = state.addedOverlays?.length ?? 0;
+
+  const filteredOverlays = overlays.filter((o) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      o.name.toLowerCase().includes(q) ||
+      o.id.toLowerCase().includes(q) ||
+      o.description.toLowerCase().includes(q)
+    );
+  });
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)
+      ) {
+        return;
       }
+      const shortcut = eventToShortcut(e);
+      if (!shortcut) return;
+      const action = store.getState().keybinds[shortcut];
+      if (!action) return;
+      e.preventDefault();
+      dispatchShortcut(action);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_KEY, String(sidebarWidth));
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    localStorage.setItem(PANEL_KEY, String(panelHeight));
+  }, [panelHeight]);
+
+  useEffect(() => {
+    localStorage.setItem(SCENES_KEY, String(scenesWidth));
+  }, [scenesWidth]);
+
+  const draggingRef = useRef<"v" | "h" | "s" | null>(null);
+  const offsetRef = useRef(0);
+  const valueRef = useRef(0);
+
+  const onSeparatorDown = useCallback(
+    (axis: "v" | "h" | "s") => (e: React.MouseEvent) => {
+      e.preventDefault();
+      draggingRef.current = axis;
+      offsetRef.current = axis === "h" ? e.clientY : e.clientX;
+      valueRef.current =
+        axis === "v" ? sidebarWidth : axis === "h" ? panelHeight : scenesWidth;
+
+      function onMove(ev: MouseEvent) {
+        if (draggingRef.current === "v") {
+          setSidebarWidth(
+            Math.max(140, Math.min(480, valueRef.current + (ev.clientX - offsetRef.current)))
+          );
+        } else if (draggingRef.current === "h") {
+          setPanelHeight(
+            Math.max(80, Math.min(600, valueRef.current - (ev.clientY - offsetRef.current)))
+          );
+        } else if (draggingRef.current === "s") {
+          setScenesWidth(
+            Math.max(160, Math.min(480, valueRef.current + (ev.clientX - offsetRef.current)))
+          );
+        }
+      }
+
+      function onUp() {
+        draggingRef.current = null;
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      }
+
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
     },
-    [capturing]
+    [sidebarWidth, panelHeight, scenesWidth]
   );
 
   return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-[10px] text-zinc-500">Key:</span>
-      <input
-        readOnly
-        value={capturing ? "..." : formatShortcut(bindKey ?? "")}
-        placeholder="–"
-        onFocus={() => setCapturing(true)}
-        onBlur={() => setTimeout(() => setCapturing(false), 200)}
-        onKeyDown={handleKeyCapture}
-        className="w-14 h-6 bg-zinc-800 rounded text-[10px] text-center text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500 cursor-pointer"
+    <div className="h-full flex flex-col bg-zinc-950 text-zinc-100">
+      <BrowserAddDialog />
+      <TransitionShortcutDialog
+        open={transitionDialogOpen}
+        onOpenChange={setTransitionDialogOpen}
       />
-      {bindKey && (
+      <header className="flex items-center justify-end gap-2 px-2 h-8 shrink-0 border-b border-zinc-800">
         <button
-          onClick={() => store.setKeybind(bindKey, null)}
-          className="text-zinc-600 hover:text-zinc-400 text-xs"
+          onClick={async () => {
+            setRefreshing(true);
+            try {
+              await refreshOverlaySources();
+            } finally {
+              setRefreshing(false);
+            }
+          }}
+          disabled={refreshing}
+          title="Refresh all overlay browser sources"
+          className="p-1 rounded text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors disabled:opacity-50"
         >
-          &times;
+          <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
         </button>
-      )}
+        <a
+          href="/settings"
+          title="Settings"
+          className="p-1 rounded text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+        >
+          <Settings className="size-4" />
+        </a>
+        <StatusChip />
+      </header>
+
+      <div className="flex flex-1 min-h-0">
+        <aside
+          style={{ width: sidebarWidth }}
+          className="shrink-0 bg-zinc-950 flex flex-col min-w-0"
+        >
+          <SidebarPanel />
+        </aside>
+
+        <div
+          onMouseDown={onSeparatorDown("v")}
+          className="group shrink-0 w-1.5 cursor-col-resize"
+        >
+          <VerticalGrip />
+        </div>
+
+        <main className="flex-1 min-w-0 bg-zinc-950 p-4 flex flex-col gap-4 min-h-0">
+          <div className="flex gap-4 flex-shrink-0 min-h-0 items-stretch">
+            <StreamOutputPane
+              label="PREVIEW"
+              src="/previewout"
+              hint={stagedCount === 0 ? "Click an overlay in the bottom panel to stage it" : undefined}
+            />
+            <div className="flex flex-col items-center gap-2 shrink-0">
+              <div className="relative group/trans flex items-start">
+                <Button
+                  onClick={() => doTransition()}
+                  size="lg"
+                  variant="ghost"
+                  className="bg-white text-zinc-900 hover:bg-zinc-200 font-semibold px-5 mt-4"
+                >
+                  <ArrowRight className="size-4" />
+                  TRANSITION
+                </Button>
+                <button
+                  onClick={() => setTransitionDialogOpen(true)}
+                  title="Configure transition shortcut"
+                  className="absolute -top-1.5 -right-1.5 p-1 rounded-full bg-zinc-800 ring-1 ring-zinc-700 text-zinc-300 opacity-0 group-hover/trans:opacity-100 transition-opacity hover:text-white"
+                >
+                  <Settings className="size-3" />
+                </button>
+              </div>
+              <span className="text-[9px] text-zinc-600">
+                {(() => {
+                  const binding = Object.entries(state.keybinds).find(([, v]) => v === "__transition__")?.[0];
+                  return binding ? formatShortcut(binding) : "no shortcut";
+                })()}
+              </span>
+            </div>
+            <StreamOutputPane label="LIVE" src={buses.live != null ? `/${buses.live}` : null} />
+          </div>
+        </main>
+      </div>
+
+      <div
+        onMouseDown={onSeparatorDown("h")}
+        className="group shrink-0 h-1.5 cursor-row-resize"
+      >
+        <HorizontalGrip />
+      </div>
+
+      <section
+        style={{ height: panelHeight }}
+        className="shrink-0 bg-zinc-950 flex min-h-0"
+      >
+        <div style={{ width: scenesWidth }} className="shrink-0 flex">
+          <div className="flex-1 min-w-0">
+            <ScenesInputsPanel />
+          </div>
+          <div
+            onMouseDown={onSeparatorDown("s")}
+            className="group shrink-0 w-1.5 cursor-col-resize"
+          >
+            <VerticalGrip />
+          </div>
+        </div>
+        <div className="flex-1 min-w-0 flex flex-col">
+          <div className="flex items-center gap-2 px-3 pt-3 shrink-0">
+            <div className="relative w-full max-w-sm">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-zinc-500 pointer-events-none" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search overlays…"
+                className="bg-zinc-900 border-zinc-800 pl-8 text-zinc-100 placeholder:text-zinc-500"
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-start gap-2 p-3 overflow-y-auto">
+            {filteredOverlays.map((overlay) => (
+              <OverlayChip key={overlay.id} overlay={overlay} />
+            ))}
+            {filteredOverlays.length === 0 && (
+              <span className="text-xs text-zinc-600">
+                No overlays match “{query}”
+              </span>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

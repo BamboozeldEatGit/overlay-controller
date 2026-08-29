@@ -22,6 +22,7 @@ const serverSnapshot: AppState = {
   obsPassword: "",
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
+  hubDisconnectSeconds: 6,
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -139,6 +140,28 @@ export default function SettingsPage() {
                 </div>
               </>
             )}
+
+            <div className="border-t border-zinc-800 pt-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-sm font-medium">Hub timeout</div>
+                  <div className="text-xs text-zinc-500 mt-0.5">
+                    Return to the landing screen after N seconds without a response from the realtime hub.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={3}
+                    max={30}
+                    value={state.hubDisconnectSeconds ?? 6}
+                    onChange={(e) => store.setHubDisconnectSeconds(parseInt(e.target.value, 10) || 6)}
+                    className="w-16 h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-2 border border-zinc-700 text-center focus:outline-none focus:border-zinc-500"
+                  />
+                  <span className="text-xs text-zinc-500">sec</span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 

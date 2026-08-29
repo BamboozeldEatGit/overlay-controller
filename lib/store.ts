@@ -1,4 +1,4 @@
-import { overlays } from "@/user/overlays/registry";
+import { overlays, overlayMap } from "@/user/overlays/registry";
 
 export interface OverlayState {
   id: string;
@@ -50,6 +50,12 @@ export interface AppState {
   obsConnected: boolean;
   /** Timestamp when SceneTransitionVideoEnded last fired (for stinger-aware prop switching) */
   sceneTransitionVideoEndedAt: number | null;
+  /** Overlay ids currently staged in the sidebar (created copies) */
+  addedOverlays?: string[];
+  /** Seconds without a hub heartbeat before we treat the realtime connection as dead */
+  hubDisconnectSeconds?: number;
+  /** Scene/input (vmix key or obs sceneUuid) selected as the next transition target */
+  nextSourceKey?: string | null;
 }
 
 const STORAGE_KEY = "vmix-ov-state-v2";
@@ -107,6 +113,9 @@ const defaultState: AppState = {
   obsPassword: "",
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
+  addedOverlays: [],
+  hubDisconnectSeconds: 6,
+  nextSourceKey: null,
 };
 
 function createStore() {
@@ -138,6 +147,9 @@ function createStore() {
         obsPassword: parsed.obsPassword ?? "",
         obsConnected: parsed.obsConnected ?? false,
         sceneTransitionVideoEndedAt: parsed.sceneTransitionVideoEndedAt ?? null,
+        addedOverlays: parsed.addedOverlays ?? [],
+        hubDisconnectSeconds: parsed.hubDisconnectSeconds ?? 6,
+        nextSourceKey: parsed.nextSourceKey ?? null,
       };
     } else {
       state = JSON.parse(JSON.stringify(defaultState));
@@ -221,6 +233,76 @@ function createStore() {
     emit();
   }
 
+  function clearKeybind(action: string) {
+    const next = { ...state.keybinds };
+    for (const key of Object.keys(next)) {
+      if (next[key] === action) delete next[key];
+    }
+    state = { ...state, keybinds: next };
+    emit();
+  }
+
+  function stageOverlay(id: string) {
+    const addedOverlays = state.addedOverlays ?? [];
+    state = {
+      ...state,
+      addedOverlays: addedOverlays.includes(id) ? addedOverlays : [...addedOverlays, id],
+      preview: state.preview.map((o) => (o.id === id ? { ...o, enabled: true } : o)),
+    };
+    emit();
+  }
+
+  function unstageOverlay(id: string) {
+    state = {
+      ...state,
+      addedOverlays: (state.addedOverlays ?? []).filter((x) => x !== id),
+      preview: state.preview.map((o) => (o.id === id ? { ...o, enabled: false } : o)),
+    };
+    emit();
+  }
+
+  function runPropAction(overlayId: string, propKey: string) {
+    const config = overlayMap[overlayId];
+    const propDef = config?.props?.find((p) => p.key === propKey);
+    if (!propDef?.action) return;
+    const action = propDef.action;
+    const currentProps = { ...(state.previewOverlayProps[overlayId] ?? {}) };
+    const nextProps: Record<string, any> = { ...currentProps };
+
+    switch (action.type) {
+      case "increment":
+        for (const target of action.targets ?? []) {
+          nextProps[target] = (currentProps[target] ?? 0) + (action.by ?? 1);
+        }
+        break;
+      case "set":
+        for (const target of action.targets ?? []) {
+          nextProps[target] = action.value;
+        }
+        break;
+      case "cycle": {
+        const steps = action.steps;
+        if (steps?.length) {
+          const idx = steps.findIndex((s) =>
+            Object.entries(s).every(([k, v]) => currentProps[k] === v)
+          );
+          const next = steps[(idx + 1) % steps.length];
+          for (const [k, v] of Object.entries(next)) nextProps[k] = v;
+        }
+        break;
+      }
+    }
+
+    state = {
+      ...state,
+      previewOverlayProps: {
+        ...state.previewOverlayProps,
+        [overlayId]: nextProps,
+      },
+    };
+    emit();
+  }
+
   function setOverlayProp(overlayId: string, key: string, value: any) {
     state = {
       ...state,
@@ -275,6 +357,34 @@ function createStore() {
     transitionToLive("input", false);
   }
 
+  function previewInputOverlayConfig(inputKey: string | null) {
+    if (!inputKey) return;
+    const config = state.inputOverlayConfigs?.[inputKey];
+    if (!config) return;
+    // Same as applyInputOverlayConfig but only stages into the preview bus;
+    // the live bus is left untouched until a real transition happens.
+    const nextPreview = state.preview.map((s) => {
+      const entry = config.overlays[s.id];
+      if (entry) return { ...s, enabled: entry.enabled };
+      return s;
+    });
+    const nextProps: Record<string, Record<string, any>> = { ...state.previewOverlayProps };
+    for (const [overlayId, entry] of Object.entries(config.overlays)) {
+      nextProps[overlayId] = { ...nextProps[overlayId], ...entry.props };
+    }
+    if (config.overlayProps) {
+      for (const [overlayId, props] of Object.entries(config.overlayProps)) {
+        nextProps[overlayId] = { ...nextProps[overlayId], ...props };
+      }
+    }
+    state = {
+      ...state,
+      preview: nextPreview,
+      previewOverlayProps: nextProps,
+    };
+    emit();
+  }
+
   function setBroadcastActiveKey(key: string | null) {
     state = {
       ...state,
@@ -310,6 +420,17 @@ function createStore() {
     emit();
   }
 
+  function setHubDisconnectSeconds(seconds: number) {
+    const n = Math.max(3, Math.min(30, Math.round(seconds)));
+    state = { ...state, hubDisconnectSeconds: n };
+    emit();
+  }
+
+  function setNextSourceKey(key: string | null) {
+    state = { ...state, nextSourceKey: key };
+    emit();
+  }
+
   function resetSceneTransitionVideoEnded() {
     state = { ...state, sceneTransitionVideoEndedAt: null };
     emit();
@@ -332,10 +453,15 @@ function createStore() {
     togglePreview,
     setPreviewOffset,
     setKeybind,
+    clearKeybind,
+    stageOverlay,
+    unstageOverlay,
+    runPropAction,
     transitionToLive,
     setOverlayProp,
     setInputOverlayConfig,
     applyInputOverlayConfig,
+    previewInputOverlayConfig,
     setBroadcastActiveKey,
     setBroadcastMode,
     setObsUrl,
@@ -343,6 +469,8 @@ function createStore() {
     setObsConnected,
     setSceneTransitionVideoEnded,
     resetSceneTransitionVideoEnded,
+    setHubDisconnectSeconds,
+    setNextSourceKey,
   };
 }
 
