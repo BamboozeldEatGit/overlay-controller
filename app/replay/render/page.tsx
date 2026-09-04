@@ -68,8 +68,9 @@ function Renderer({
             }}
           >
             <Component
-              phase={animFrame.phase ?? "entered"}
+              phase="entered"
               transitionKey={0}
+              useApi={false}
               {...props}
             />
           </div>

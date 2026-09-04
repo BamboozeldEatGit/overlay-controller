@@ -443,6 +443,28 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  if (url.searchParams.get("preview") === "1") {
+    const idx = Math.max(0, (job.frameCount ?? 0) - 1);
+    const framePath = join(
+      job.tmpDir,
+      `frame-${String(idx).padStart(6, "0")}.png`
+    );
+    if (!existsSync(framePath)) {
+      return new NextResponse(null, { status: 404 });
+    }
+    const st = await stat(framePath);
+    const stream = Readable.toWeb(
+      createReadStream(framePath)
+    ) as unknown as ReadableStream;
+    return new NextResponse(stream, {
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Length": String(st.size),
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   return NextResponse.json({
     jobId,
     status: job.status,

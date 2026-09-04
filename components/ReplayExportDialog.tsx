@@ -52,6 +52,7 @@ export default function ReplayExportDialog({
   const [totalFrames, setTotalFrames] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [format, setFormat] = useState<"mp4" | "mov">("mp4");
+  const [renderStarted, setRenderStarted] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -62,6 +63,7 @@ export default function ReplayExportDialog({
       setFrameCount(0);
       setTotalFrames(0);
       setError(null);
+      setRenderStarted(false);
     }
   }, [open]);
 
@@ -116,6 +118,14 @@ export default function ReplayExportDialog({
       if (data.logs?.length) setLogs(data.logs);
       if (typeof data.frameCount === "number") setFrameCount(data.frameCount);
       if (typeof data.totalFrames === "number") setTotalFrames(data.totalFrames);
+      // Show the live frame screenshot once rendering actually begins (after
+      // the final init/prep log: "Rendering N frame(s) at Xfps...").
+      setRenderStarted(
+        (started) =>
+          started ||
+          (typeof data.frameCount === "number" && data.frameCount > 0) ||
+          (data.logs?.some((l) => /Rendering\s+\d+\s+frame/i.test(l)) ?? false)
+      );
       if (data.done) {
         setStatus("done");
       } else if (data.error) {
@@ -207,37 +217,77 @@ export default function ReplayExportDialog({
           </div>
         </div>
 
-        {/* Log console */}
+        {/* Progress display — live screenshot of the currently rendered frame */}
         <div className="flex-1 min-h-0 px-5 pb-3">
-          <div
-            ref={logRef}
-            className="h-full overflow-y-auto rounded-lg bg-black border border-zinc-800 p-3 font-mono text-[11px] leading-relaxed text-zinc-300 select-text"
-          >
-            {logs.length === 0 && (
-              <span className="text-zinc-600">
-                Press "Start Export" to begin. Detailed progress will appear
-                here.
-              </span>
-            )}
-            {logs.map((line, i) => (
-              <div
-                key={i}
-                className={
-                  line.includes("Error")
-                    ? "text-red-400"
-                    : line.includes("complete") ||
-                        line.includes("successfully") ||
-                        line.includes("Encoding complete")
-                      ? "text-emerald-400"
-                      : line.includes("failed")
-                        ? "text-amber-400"
-                        : "text-zinc-300"
-                }
-              >
-                {line}
+          {status === "running" ? (
+            <div className="h-full rounded-lg bg-black border border-zinc-800 flex flex-col items-center justify-center overflow-hidden select-text p-3">
+              <div className="flex items-center gap-2 text-zinc-400 text-[11px] uppercase tracking-widest mb-2 shrink-0">
+                <Loader2 className="size-3.5 animate-spin text-blue-400" />
+                Rendering · Frame{" "}
+                <span className="font-mono text-white">{frameCount}</span>
+                <span className="font-mono text-zinc-500">
+                  / {totalFrames || "…"}
+                </span>
               </div>
-            ))}
-          </div>
+              <div className="relative flex-1 min-h-0 w-full overflow-hidden rounded flex items-center justify-center">
+                {jobId && (
+                  <img
+                    src={`/api/export?jobId=${encodeURIComponent(
+                      jobId
+                    )}&preview=1&v=${frameCount}`}
+                    alt={`Current frame ${frameCount}`}
+                    className="max-w-full max-h-full object-contain"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                    onLoad={(e) => {
+                      e.currentTarget.style.display = "";
+                    }}
+                  />
+                )}
+              </div>
+              <div className="w-full max-w-md mt-2 shrink-0 h-1 bg-zinc-800 rounded overflow-hidden">
+                <div
+                  className="h-full bg-blue-500 transition-all"
+                  style={{
+                    width: totalFrames
+                      ? `${Math.min(100, (frameCount / totalFrames) * 100)}%`
+                      : "4%",
+                  }}
+                />
+              </div>
+            </div>
+          ) : (
+            <div
+              ref={logRef}
+              className="h-full overflow-y-auto rounded-lg bg-black border border-zinc-800 p-3 font-mono text-[11px] leading-relaxed text-zinc-300 select-text"
+            >
+              {logs.length === 0 && (
+                <span className="text-zinc-600">
+                  Press "Start Export" to begin. Detailed progress will appear
+                  here.
+                </span>
+              )}
+              {logs.map((line, i) => (
+                <div
+                  key={i}
+                  className={
+                    line.includes("Error")
+                      ? "text-red-400"
+                      : line.includes("complete") ||
+                          line.includes("successfully") ||
+                          line.includes("Encoding complete")
+                        ? "text-emerald-400"
+                        : line.includes("failed")
+                          ? "text-amber-400"
+                          : "text-zinc-300"
+                  }
+                >
+                  {line}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Footer with progress + actions */}
@@ -248,16 +298,6 @@ export default function ReplayExportDialog({
               <span className="font-mono">
                 Frame {frameCount}/{totalFrames || "…"}
               </span>
-              <div className="flex-1 h-1 bg-zinc-800 rounded overflow-hidden">
-                <div
-                  className="h-full bg-blue-500 transition-all"
-                  style={{
-                    width: totalFrames
-                      ? `${Math.min(100, (frameCount / totalFrames) * 100)}%`
-                      : "4%",
-                  }}
-                />
-              </div>
             </div>
           )}
           {status === "error" && (

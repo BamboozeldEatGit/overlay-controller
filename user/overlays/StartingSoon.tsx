@@ -61,7 +61,7 @@ export default function StartingSoon({ phase = "entered" }: StartingSoonProps) {
           "radial-gradient(circle at 50% 42%, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.025) 22%, rgba(0,0,0,0) 50%), linear-gradient(180deg, #090909 0%, #000 100%)",
       }}
       variants={page}
-      initial="hidden"
+      initial={entering ? "hidden" : "show"}
       animate={state}
     >
       <div className="absolute inset-0 opacity-[0.11] mix-blend-screen pointer-events-none"
@@ -77,12 +77,12 @@ export default function StartingSoon({ phase = "entered" }: StartingSoonProps) {
       <motion.div
         className="absolute inset-0"
         variants={page}
-        initial="hidden"
+        initial={entering ? "hidden" : "show"}
         animate={state}
       >
         <motion.div
           variants={title}
-          initial="hidden"
+          initial={entering ? "hidden" : "show"}
           animate={state}
           className="absolute left-1/2"
           style={{
@@ -100,7 +100,7 @@ export default function StartingSoon({ phase = "entered" }: StartingSoonProps) {
 
         <motion.div
           variants={logo}
-          initial="hidden"
+          initial={entering ? "hidden" : "show"}
           animate={state}
           className="absolute left-1/2 top-1/2"
           style={{
@@ -134,7 +134,7 @@ export default function StartingSoon({ phase = "entered" }: StartingSoonProps) {
 
         <motion.div
           variants={sponsor}
-          initial="hidden"
+          initial={entering ? "hidden" : "show"}
           animate={state}
           className="absolute left-1/2"
           style={{

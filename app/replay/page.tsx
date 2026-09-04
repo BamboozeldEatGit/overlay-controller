@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { overlays, overlayImports, overlayMap } from "@/user/overlays/registry";
-import type { PropDefinition } from "@/user/overlays/registry";
+import type { ButtonAction, PropDefinition } from "@/user/overlays/registry";
 import {
   addMarkerAt,
   buildDefaultTimeline,
@@ -193,8 +193,9 @@ function OverlayPreview({
                 }
               >
                 <Component
-                  phase={animFrame.phase ?? "entered"}
+                  phase="entered"
                   transitionKey={0}
+                  useApi={false}
                   {...props}
                 />
               </div>
@@ -730,9 +731,7 @@ function PropertyEditor({
   }
 
   const config = overlayMap[track.overlayId];
-  const editableProps = (config?.props ?? []).filter(
-    (p) => p.type !== "button"
-  );
+  const editableProps = config?.props ?? [];
   const currentProps = interpolateProps(track, time) ?? {};
 
   // Is there an edit point exactly at the playhead?
@@ -749,6 +748,30 @@ function PropertyEditor({
 
   const editProp = (key: string, value: any) => {
     setTimeline(setPropAt(timeline, track.overlayId, time, key, value));
+  };
+
+  // Apply a registry ButtonAction against the current values at the playhead.
+  const applyAction = (action?: ButtonAction) => {
+    if (!action) return;
+    const current = (key: string) =>
+      currentProps[key] ??
+      config?.props?.find((p) => p.key === key)?.default ??
+      0;
+    if (action.type === "set") {
+      (action.targets ?? []).forEach((t) => editProp(t, action.value));
+    } else if (action.type === "increment") {
+      (action.targets ?? []).forEach((t) =>
+        editProp(t, Number(current(t)) + (action.by ?? 1))
+      );
+    } else if (action.type === "cycle") {
+      (action.targets ?? []).forEach((t) => {
+        const def = config?.props?.find((p) => p.key === t);
+        const opts = def?.options ?? action.steps ?? [];
+        const i = opts.findIndex((o) => o.value === current(t));
+        const next = opts[(i + 1) % opts.length];
+        if (next) editProp(t, next.value);
+      });
+    }
   };
 
   const addPoint = () => {
@@ -812,15 +835,26 @@ function PropertyEditor({
         </div>
 
         {/* Overlay-specific props */}
-        {editableProps.map((propDef) => (
-          <PropField
-            key={propDef.key}
-            propDef={propDef}
-            value={currentProps[propDef.key]}
-            disabled={!activeAtPlayhead}
-            onChange={(val) => editProp(propDef.key, val)}
-          />
-        ))}
+        {editableProps.map((propDef) =>
+          propDef.type === "button" ? (
+            <button
+              key={propDef.key}
+              disabled={!activeAtPlayhead}
+              onClick={() => applyAction(propDef.action)}
+              className="w-full h-7 text-xs rounded bg-zinc-800 border border-zinc-700 text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors disabled:opacity-50"
+            >
+              {propDef.label}
+            </button>
+          ) : (
+            <PropField
+              key={propDef.key}
+              propDef={propDef}
+              value={currentProps[propDef.key]}
+              disabled={!activeAtPlayhead}
+              onChange={(val) => editProp(propDef.key, val)}
+            />
+          )
+        )}
 
         {editableProps.length === 0 && (
           <p className="text-[10px] text-zinc-600">
