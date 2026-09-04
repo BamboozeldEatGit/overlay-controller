@@ -113,6 +113,15 @@
   to { opacity: 1; transform: scale(1); }
 }
 
+/* Allow selecting/highlighting all text inside the replay editor UI */
+@layer utilities {
+  .replay-selectable,
+  .replay-selectable * {
+    user-select: text !important;
+    -webkit-user-select: text !important;
+  }
+}
+
 @keyframes overlay-leave-scale {
   from { opacity: 1; transform: scale(1); }
   to { opacity: 0; transform: scale(1.05); }

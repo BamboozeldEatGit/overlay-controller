@@ -65,7 +65,7 @@ function DialogContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-2 right-2"
+                className="absolute top-2 right-2 text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800"
                 size="icon-sm"
               />
             }

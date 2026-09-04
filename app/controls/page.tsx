@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowRight, Check, Eye, EyeOff, RefreshCw, Search, Settings, Trash2 } from "lucide-react";
+import { ArrowRight, Check, Eye, EyeOff, Film, RefreshCw, Search, Settings, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import BrowserAddDialog from "@/components/BrowserAddDialog";
+import ReplayProjectPicker from "@/components/ReplayProjectPicker";
 import SceneConfigDialog from "@/components/SceneConfigDialog";
 import {
   Dialog,
@@ -803,6 +804,7 @@ export default function ControlsPage() {
     loadStored(SCENES_KEY, DEFAULT_SCENES_WIDTH, 160, 480)
   );
   const [transitionDialogOpen, setTransitionDialogOpen] = useState(false);
+  const [replayPickerOpen, setReplayPickerOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const buses = useProgramBuses();
   const stagedCount = state.addedOverlays?.length ?? 0;
@@ -896,6 +898,10 @@ export default function ControlsPage() {
         open={transitionDialogOpen}
         onOpenChange={setTransitionDialogOpen}
       />
+      <ReplayProjectPicker
+        open={replayPickerOpen}
+        onOpenChange={setReplayPickerOpen}
+      />
       <header className="flex items-center justify-end gap-2 px-2 h-8 shrink-0 border-b border-zinc-800">
         <button
           onClick={async () => {
@@ -911,6 +917,13 @@ export default function ControlsPage() {
           className="p-1 rounded text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
+        </button>
+        <button
+          onClick={() => setReplayPickerOpen(true)}
+          title="Replay Mode (open project)"
+          className="p-1 rounded text-zinc-500 hover:text-blue-400 hover:bg-zinc-800 transition-colors"
+        >
+          <Film className="size-4" />
         </button>
         <a
           href="/settings"
