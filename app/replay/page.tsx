@@ -32,6 +32,7 @@ import {
   interpolateProps,
   isVisibleAt,
   getOverlayAnimFrame,
+  overlayAnimStyle,
   roundToFrame,
   setPropAt,
   type TimelineState,
@@ -180,7 +181,10 @@ function OverlayPreview({
                   "absolute inset-0 transition-shadow",
                   isHovered && "ring-2 ring-blue-500/60 ring-inset"
                 )}
-                style={{ zIndex: config?.priority ?? 0 }}
+                style={{
+                  zIndex: config?.priority ?? 0,
+                  ...overlayAnimStyle(animFrame),
+                }}
                 onMouseEnter={() => setHoveredTrackId(track.overlayId)}
                 onMouseLeave={() =>
                   setHoveredTrackId((h) =>

@@ -66,6 +66,45 @@ export interface OverlayAnimFrame {
   progress: number;
 }
 
+import type { CSSProperties } from "react";
+
+/**
+ * The wrapper reveal the live streamout page applies when an overlay is made
+ * visible/hidden (see OverlayAnim in app/streamout/page.tsx): enter fades in
+ * + unblurs over 1.2s (cubic-bezier(0.4,0,0.2,1)), leave fades out + blurs +
+ * drops 30px over 0.35s ease-in. In the replay this is reproduced as a
+ * paused CSS keyframe animation driven by a negative animation-delay, so the
+ * rendered frame is a pure function of timeline time (identical on scrub,
+ * playback, and every exported frame).
+ */
+const REVEAL_ENTER_DURATION = 1200; // ms (matches OverlayAnim CSS)
+const REVEAL_LEAVE_DURATION = 350; // ms (matches OverlayAnim CSS)
+
+export function overlayAnimStyle(
+  frame: OverlayAnimFrame
+): CSSProperties {
+  if (!frame.rendered || (!frame.phase && frame.phase !== "entered")) return {};
+  if (frame.phase === "entered") return {};
+  if (frame.phase === "entering") {
+    return {
+      animationName: "ovl-reveal-enter",
+      animationDuration: `${REVEAL_ENTER_DURATION}ms`,
+      animationDelay: `${-frame.progress * REVEAL_ENTER_DURATION}ms`,
+      animationFillMode: "both",
+      animationPlayState: "paused",
+      animationTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)",
+    };
+  }
+  return {
+    animationName: "ovl-reveal-leave",
+    animationDuration: `${REVEAL_LEAVE_DURATION}ms`,
+    animationDelay: `${-frame.progress * REVEAL_LEAVE_DURATION}ms`,
+    animationFillMode: "both",
+    animationPlayState: "paused",
+    animationTimingFunction: "ease-in",
+  };
+}
+
 /**
  * Computes the animation phase for an overlay at a timeline time:
  *  - entry window: [startTime, startTime + enter)   → "entering"

@@ -7,6 +7,7 @@ import {
   interpolateProps,
   isVisibleAt,
   getOverlayAnimFrame,
+  overlayAnimStyle,
   type Track,
   type TimelineState,
 } from "@/lib/replay";
@@ -61,7 +62,10 @@ function Renderer({
           <div
             key={track.overlayId}
             className="absolute inset-0"
-            style={{ zIndex: config?.priority ?? 0 }}
+            style={{
+              zIndex: config?.priority ?? 0,
+              ...overlayAnimStyle(animFrame),
+            }}
           >
             <Component
               phase={animFrame.phase ?? "entered"}
