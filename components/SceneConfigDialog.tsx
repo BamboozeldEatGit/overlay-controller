@@ -31,6 +31,8 @@ const serverSnapshot: AppState = {
   obsPassword: "",
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
+  previewTabs: {},
+  activePreviewTab: "green",
 };
 
 function BoolTriToggle({

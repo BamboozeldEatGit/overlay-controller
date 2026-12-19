@@ -23,6 +23,8 @@ const serverSnapshot: AppState = {
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
   hubDisconnectSeconds: 6,
+  previewTabs: {},
+  activePreviewTab: "green",
 };
 const getServerSnapshot = () => serverSnapshot;
 

@@ -8,9 +8,29 @@ import {
   isVisibleAt,
   getOverlayAnimFrame,
   overlayAnimStyle,
+  activeMarkerIndex,
   type Track,
   type TimelineState,
 } from "@/lib/replay";
+
+declare global {
+  interface Window {
+    __replayPlay?: (timeline: TimelineState) => void;
+    __replayStop?: () => void;
+    __replayState?: () => {
+      playing: boolean;
+      time: number;
+      duration: number;
+      done: boolean;
+    };
+    // Set by the deterministic exporter (beginFrame capture): lets the overlay
+    // components run their OWN entrance/transition animations (pnCardEnter,
+    // number rolls, framer-motion, etc.) driven by the virtual clock, exactly
+    // like the live streamout page. Without it (interactive preview), overlays
+    // stay frozen so scrubbing is stable and reproducible.
+    __replayAnimateAll?: boolean;
+  }
+}
 
 function Renderer({
   tracks,
@@ -58,6 +78,8 @@ function Renderer({
         if (!Component) return null;
         const config = overlayMap[track.overlayId];
         const animFrame = getOverlayAnimFrame(time, track, config?.animation);
+        const animateAll =
+          typeof window !== "undefined" && window.__replayAnimateAll === true;
         return (
           <div
             key={track.overlayId}
@@ -68,8 +90,8 @@ function Renderer({
             }}
           >
             <Component
-              phase="entered"
-              transitionKey={0}
+              phase={animateAll ? (animFrame.phase ?? "entered") : "entered"}
+              transitionKey={animateAll ? activeMarkerIndex(track, time) : 0}
               useApi={false}
               {...props}
             />
@@ -83,16 +105,61 @@ function Renderer({
 export default function ReplayRenderPage() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [time, setTime] = useState(0);
-  const [ready, setReady] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const playRef = useRef<{ raf: number; start: number } | null>(null);
+  const stateRef = useRef({
+    playing: false,
+    time: 0,
+    duration: 0,
+    done: false,
+  });
 
   useEffect(() => {
     document.body.style.background = "transparent";
     document.documentElement.style.background = "transparent";
   }, []);
 
-  // Listen for messages from the parent page
+  // Real-time playback API (used by the screen-recording exporter) and the
+  // message-based set-time API used by the interactive preview.
   useEffect(() => {
+    const tick = () => {
+      const p = playRef.current;
+      if (!p) return;
+      const el = (performance.now() - p.start) / 1000;
+      const d = stateRef.current.duration;
+      if (el >= d || d <= 0) {
+        stateRef.current = { playing: false, time: d, duration: d, done: true };
+        setTime(d);
+        if (playRef.current) cancelAnimationFrame(playRef.current.raf);
+        playRef.current = null;
+        return;
+      }
+      stateRef.current = {
+        playing: true,
+        time: el,
+        duration: d,
+        done: false,
+      };
+      setTime(el);
+      p.raf = requestAnimationFrame(tick);
+    };
+
+    window.__replayPlay = (tl: TimelineState) => {
+      setTracks(tl.tracks);
+      stateRef.current = { playing: false, time: 0, duration: tl.duration, done: false };
+      setTime(0);
+      if (playRef.current) cancelAnimationFrame(playRef.current.raf);
+      playRef.current = { raf: 0, start: performance.now() };
+      playRef.current.raf = requestAnimationFrame(tick);
+    };
+
+    window.__replayStop = () => {
+      if (playRef.current) cancelAnimationFrame(playRef.current.raf);
+      playRef.current = null;
+      stateRef.current = { ...stateRef.current, playing: false };
+    };
+
+    window.__replayState = () => ({ ...stateRef.current });
+
     const handler = (e: MessageEvent) => {
       if (e.data?.type === "set-time") {
         setTime(e.data.time);
@@ -100,22 +167,34 @@ export default function ReplayRenderPage() {
           setTracks(e.data.timeline.tracks);
         }
       }
-      if (e.data?.type === "set-ready") {
-        setReady(true);
-      }
     };
     window.addEventListener("message", handler);
-    // Signal ready to parent
     window.parent.postMessage({ type: "render-ready" }, "*");
-    return () => window.removeEventListener("message", handler);
+    return () => {
+      window.removeEventListener("message", handler);
+      if (playRef.current) cancelAnimationFrame(playRef.current.raf);
+    };
   }, []);
 
   return (
     <div
-      ref={containerRef}
       className="w-screen h-screen relative overflow-hidden"
       style={{ background: "transparent", width: 1920, height: 1080 }}
     >
+      {/* 1px infinite animation — forces the compositor to emit a frame every
+          vsync so screen-recording keeps up even during static content. */}
+      <div
+        aria-hidden
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1,
+          height: 1,
+          opacity: 0.01,
+          animation: "rdr-forcer 0.5s linear infinite",
+        }}
+      />
       <Renderer tracks={tracks} time={time} />
     </div>
   );

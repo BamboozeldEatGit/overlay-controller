@@ -134,6 +134,13 @@
   to { opacity: 0; filter: blur(8px); transform: translateY(30px); }
 }
 
+/* 1px off-screen loop — keeps the compositor emitting frames every vsync so
+   screen-recording captures smooth video even during static content. */
+@keyframes rdr-forcer {
+  from { transform: translateX(-9px); }
+  to { transform: translateX(-8px); }
+}
+
 @keyframes overlay-leave-scale {
   from { opacity: 1; transform: scale(1); }
   to { opacity: 0; transform: scale(1.05); }

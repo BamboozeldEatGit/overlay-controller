@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
+    "@remotion/bundler": "4.0.517",
+    "@remotion/renderer": "4.0.517",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "concurrently": "^10.0.3",
@@ -20,6 +22,7 @@
     "puppeteer-core": "^25.10.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
+    "remotion": "4.0.517",
     "shadcn": "^4.19.0",
     "slot-text": "^0.3.1",
     "socket.io": "^4.8.3",

@@ -20,6 +20,7 @@ import { store, type AppState } from "@/lib/store";
 import { useVmixState, useObsState, useSocketStatus, selectPreview, goTransition, refreshOverlaySources, type HubVmixInput, type HubScene } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
 import { overlays, overlayImports, type PropDefinition } from "@/user/overlays/registry";
+import PreviewTabs from "@/components/preview-tabs";
 
 const DEFAULT_SIDEBAR_WIDTH = 224;
 const DEFAULT_PANEL_HEIGHT = 400;
@@ -79,6 +80,8 @@ const ribbonServerSnapshot: AppState = {
   obsPassword: "",
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
+  previewTabs: {},
+  activePreviewTab: "green",
 };
 
 const DEFAULT_VMIX_URL = "http://127.0.0.1:8088/api";
@@ -952,10 +955,13 @@ export default function ControlsPage() {
 
         <main className="flex-1 min-w-0 bg-zinc-950 p-4 flex flex-col gap-4 min-h-0">
           <div className="flex gap-4 flex-shrink-0 min-h-0 items-stretch">
+            <aside style={{ width: 300 }} className="shrink-0 flex flex-col min-w-0">
+              <PreviewTabs />
+            </aside>
             <StreamOutputPane
               label="PREVIEW"
               src="/previewout"
-              hint={stagedCount === 0 ? "Click an overlay in the bottom panel to stage it" : undefined}
+              hint={stagedCount === 0 ? "Stage overlays in a preview bus (left) to appear here" : undefined}
             />
             <div className="flex flex-col items-center gap-2 shrink-0">
               <div className="relative group/trans flex items-start">

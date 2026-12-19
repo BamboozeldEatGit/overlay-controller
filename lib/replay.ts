@@ -55,6 +55,23 @@ export function isVisibleAt(track: Track, time: number): boolean {
   return props.enabled !== false;
 }
 
+/**
+ * Index of the marker whose props are active at `time` (0-based, when "hold"
+ * semantics apply). Mirrors streamout's per-prop-change transitionKey so that
+ * marker changes replay each overlay's own swap/enter animations exactly like
+ * the live page does.
+ */
+export function activeMarkerIndex(track: Track, time: number): number {
+  if (time < track.startTime || time > track.endTime) return 0;
+  const localTime = time - track.startTime;
+  let index = -1;
+  for (let i = 0; i < track.markers.length; i++) {
+    if (track.markers[i].time <= localTime) index = i;
+    else break;
+  }
+  return index < 0 ? 0 : index;
+}
+
 export interface OverlayAnimConfig {
   enter?: number;
   leave?: number;
@@ -70,12 +87,13 @@ import type { CSSProperties } from "react";
 
 /**
  * The wrapper reveal the live streamout page applies when an overlay is made
- * visible/hidden (see OverlayAnim in app/streamout/page.tsx): enter fades in
- * + unblurs over 1.2s (cubic-bezier(0.4,0,0.2,1)), leave fades out + blurs +
- * drops 30px over 0.35s ease-in. In the replay this is reproduced as a
- * paused CSS keyframe animation driven by a negative animation-delay, so the
- * rendered frame is a pure function of timeline time (identical on scrub,
- * playback, and every exported frame).
+ * visible/hidden (see OverlayAnim in app/streamout/page.tsx) is hardcoded
+ * there as CSS transitions: enter fades in + unblurs over 1.2s
+ * (cubic-bezier(0.4,0,0.2,1)), leave fades out + blurs + drops 30px over
+ * 0.35s ease-in. These durations are the single source of truth for the
+ * replay too, so the exported animation matches the live preview exactly.
+ * Registry `animation.enter/leave` only decide WHETHER the phase animates
+ * (any value > 0 enables it) — exactly how streamout uses them.
  */
 const REVEAL_ENTER_DURATION = 1200; // ms (matches OverlayAnim CSS)
 const REVEAL_LEAVE_DURATION = 350; // ms (matches OverlayAnim CSS)
@@ -107,14 +125,13 @@ export function overlayAnimStyle(
 
 /**
  * Computes the animation phase for an overlay at a timeline time:
- *  - entry window: [startTime, startTime + enter)   → "entering"
+ *  - entry window: [startTime, startTime + 1.2s)   → "entering"
  *  - steady state: → "entered"
- *  - leave window: (endTime - leave, endTime]       → "leaving"
+ *  - leave window: (endTime - 0.35s, endTime]      → "leaving"
  *  - outside the track: not rendered
- * The window durations come from the registry and match the durations the
- * overlays' OWN code uses, so driving the `phase` prop from this makes the
- * component play its real entrance/exit (its CSS keyframes or framer-motion
- * variants) exactly like the live streamout page.
+ * The windows mirror the hardcoded transition durations in streamout's
+ * OverlayAnim, so the replay (and every exported frame) looks exactly like
+ * the live stream reveal. Registry durations only gate the phases on/off.
  */
 export function getOverlayAnimFrame(
   time: number,
@@ -123,22 +140,22 @@ export function getOverlayAnimFrame(
 ): OverlayAnimFrame {
   if (time < track.startTime || time > track.endTime)
     return { rendered: false, phase: null, progress: 0 };
-  // Registry durations are expressed in milliseconds; convert to seconds so
-  // they can be compared against timeline times.
-  const enter = (anim?.enter ?? 0) / 1000;
-  const leave = (anim?.leave ?? 0) / 1000;
-  if (leave > 0 && time > track.endTime - leave) {
+  const enterEnabled = (anim?.enter ?? 0) > 0;
+  const leaveEnabled = (anim?.leave ?? 0) > 0;
+  const enterSec = REVEAL_ENTER_DURATION / 1000;
+  const leaveSec = REVEAL_LEAVE_DURATION / 1000;
+  if (leaveEnabled && time > track.endTime - leaveSec) {
     return {
       rendered: true,
       phase: "leaving",
-      progress: Math.min(1, (time - (track.endTime - leave)) / leave),
+      progress: Math.min(1, (time - (track.endTime - leaveSec)) / leaveSec),
     };
   }
-  if (enter > 0 && time < track.startTime + enter) {
+  if (enterEnabled && time < track.startTime + enterSec) {
     return {
       rendered: true,
       phase: "entering",
-      progress: Math.min(1, (time - track.startTime) / enter),
+      progress: Math.min(1, (time - track.startTime) / enterSec),
     };
   }
   return { rendered: true, phase: "entered", progress: 0 };
