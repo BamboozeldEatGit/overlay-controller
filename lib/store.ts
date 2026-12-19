@@ -77,6 +77,14 @@ export interface AppState {
    *  `previewOverlayProps` fields mirror this tab's content for backward
    *  compatibility with the previewout browser source. */
   activePreviewTab: string;
+  /** Agent mode — when enabled, an AI agent can send requests to the server
+   *  to do everything a human can from the UI, plus every OBS obs-websocket
+   *  capability. */
+  agentMode: boolean;
+  /** API key required to authenticate agent requests (blank = no auth required). */
+  agentApiKey: string;
+  /** Optional callback URL the server posts agent command results to. */
+  agentCallbackUrl: string | null;
 }
 
 const STORAGE_KEY = "vmix-ov-state-v2";
@@ -220,6 +228,9 @@ const defaultState: AppState = {
   nextSourceKey: null,
   previewTabs: buildPreviewTabs(defaults),
   activePreviewTab: "green",
+  agentMode: false,
+  agentApiKey: "",
+  agentCallbackUrl: null,
 };
 
 function createStore() {
@@ -256,6 +267,9 @@ function createStore() {
         nextSourceKey: parsed.nextSourceKey ?? null,
         previewTabs: parsed.previewTabs ? mergePreviewTabs(parsed.previewTabs, d) : buildPreviewTabs(d),
         activePreviewTab: parsed.activePreviewTab ?? "green",
+        agentMode: parsed.agentMode ?? false,
+        agentApiKey: parsed.agentApiKey ?? "",
+        agentCallbackUrl: parsed.agentCallbackUrl ?? null,
       };
     } else {
       state = JSON.parse(JSON.stringify(defaultState));
@@ -745,7 +759,36 @@ function createStore() {
     previewTabInputOverlayConfig,
     applyTabInputOverlayConfig,
     transitionTabToLive,
+    // -------------------- Agent Mode API --------------------
+    setAgentMode,
+    setAgentApiKey,
+    setAgentCallbackUrl,
+    getAgentConfig,
   };
+
+  // Agent mode methods
+  function setAgentMode(enabled: boolean) {
+    state = { ...state, agentMode: enabled };
+    emit();
+  }
+
+  function setAgentApiKey(key: string) {
+    state = { ...state, agentApiKey: key };
+    emit();
+  }
+
+  function setAgentCallbackUrl(url: string | null) {
+    state = { ...state, agentCallbackUrl: url };
+    emit();
+  }
+
+  function getAgentConfig() {
+    return {
+      agentMode: state.agentMode,
+      agentApiKey: state.agentApiKey,
+      agentCallbackUrl: state.agentCallbackUrl,
+    };
+  }
 }
 
 export const store = createStore();

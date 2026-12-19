@@ -25,6 +25,9 @@ const serverSnapshot: AppState = {
   hubDisconnectSeconds: 6,
   previewTabs: {},
   activePreviewTab: "green",
+  agentMode: false,
+  agentApiKey: "",
+  agentCallbackUrl: null,
 };
 const getServerSnapshot = () => serverSnapshot;
 
@@ -164,6 +167,96 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section className="mb-8">
+          <h2 className="text-sm font-medium text-zinc-300 mb-3">Agent Mode</h2>
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-sm font-medium">Agent Mode</div>
+                <div className="text-xs text-zinc-500 mt-0.5">
+                  When enabled, an AI agent can send requests to the server to
+                  do everything a human can from the UI — plus every OBS
+                  obs-websocket v5 capability. Endpoint: POST /api/agent
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className={`text-xs ${state.agentMode ? "text-zinc-100 font-medium" : "text-zinc-500"}`}>Off</span>
+                <button
+                  onClick={() => store.setAgentMode(!state.agentMode)}
+                  className={`w-10 h-5 rounded-full transition-colors relative ${
+                    state.agentMode ? "bg-emerald-600" : "bg-zinc-700"
+                  }`}
+                >
+                  <div
+                    className={`w-4 h-4 rounded-full bg-white absolute top-0.5 transition-transform ${
+                      state.agentMode ? "translate-x-5" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+                <span className={`text-xs ${state.agentMode ? "text-zinc-100 font-medium" : "text-zinc-500"}`}>On</span>
+              </div>
+            </div>
+
+            {state.agentMode && (
+              <>
+                <div className="border-t border-zinc-800 pt-4 space-y-3">
+                  <div>
+                    <label className="text-xs text-zinc-500 block mb-1">API Key (optional)</label>
+                    <input
+                      type="password"
+                      value={state.agentApiKey}
+                      onChange={(e) => store.setAgentApiKey(e.target.value)}
+                      placeholder="Bearer token for agent requests"
+                      className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-3 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+                    />
+                    <div className="text-[10px] text-zinc-600 mt-1">
+                      Leave blank to allow agent requests without auth.
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs text-zinc-500 block mb-1">Callback URL (optional)</label>
+                    <input
+                      type="text"
+                      value={state.agentCallbackUrl ?? ""}
+                      onChange={(e) => store.setAgentCallbackUrl(e.target.value || null)}
+                      placeholder="https://your-agent.example.com/agent-callback"
+                      className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-3 border border-zinc-700 focus:outline-none focus:border-zinc-500"
+                    />
+                    <div className="text-[10px] text-zinc-600 mt-1">
+                      The server can POST agent command results here.
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-zinc-500">OBS status</span>
+                    <span
+                      className={`text-xs font-medium ${
+                        state.obsConnected ? "text-emerald-500" : "text-red-500"
+                      }`}
+                    >
+                      {state.obsConnected ? "Connected" : "Disconnected"}
+                    </span>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-500">
+                  <div className="font-medium mb-1">Example agent requests</div>
+                  <div className="space-y-1 font-mono text-[9px]">
+                    {[
+                      'POST /api/agent  body: { command: "obs:getSceneList" }',
+                      'POST /api/agent  body: { command: "store:togglePreview, overlayId: "Score Board" }',
+                      'POST /api/agent  body: { command: "store:transitionTabToLive, tabId: "green" }',
+                      'POST /api/agent  body: { command: "obs:startStream" }',
+                      'POST /api/agent  body: { command: "obs:triggerStudioModeTransition" }',
+                      'POST /api/agent  body: { command: "obs:request, requestType: "SetCurrentSceneTransition", requestData: { transitionName: "Fade" } }',
+                    ].map((line, i) => (
+                      <div key={i}>{line}</div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </section>
 

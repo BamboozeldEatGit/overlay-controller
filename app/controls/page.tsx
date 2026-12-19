@@ -82,6 +82,9 @@ const ribbonServerSnapshot: AppState = {
   sceneTransitionVideoEndedAt: null,
   previewTabs: {},
   activePreviewTab: "green",
+  agentMode: false,
+  agentApiKey: "",
+  agentCallbackUrl: null,
 };
 
 const DEFAULT_VMIX_URL = "http://127.0.0.1:8088/api";
