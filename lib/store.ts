@@ -247,13 +247,6 @@ function createStore() {
           listeners.forEach((fn) => fn());
         }
       });
-
-      // Agent mode: forward toggle to the hub
-      s.on("agent:set-enabled", (enabled: boolean) => {
-        // The hub owns agent mode; we just notify it. The hub will echo back
-        // via state:update if needed, but agent mode lives in hub memory.
-        socketEmitter?.(state);
-      });
     });
   }
 

@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { store, type AppState } from "@/lib/store";
 import { overlays } from "@/user/overlays/registry";
-import { ObsWebSocketClient } from "@/lib/obs";
 import { io, type Socket } from "socket.io-client";
 
 const subscribe = (cb: () => void) => store.subscribe(cb);
@@ -50,85 +49,86 @@ export default function SettingsPage() {
   }>({});
   const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // True while the operator has unsaved edits in the callback URL field, so
+  // periodic status updates don't overwrite what they are typing.
+  const callbackDirtyRef = useRef(false);
 
-  // Fetch agent status from the hub
-  useEffect(() => {
-    let cancelled = false;
-    async function fetchStatus() {
-      try {
-        const res = await fetch("/api/agent", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          setHubStatus(data);
-          setAgentModeLocal(!!data.agentMode);
-          if (data.agentCallbackUrl != null) setCallbackUrl(data.agentCallbackUrl);
-        }
-      } catch {
-        // Hub not reachable yet; will retry
-      }
-    }
-    fetchStatus();
-    const iv = setInterval(fetchStatus, 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(iv);
-    };
-  }, []);
-
-  // Listen for agent:set-enabled echoes from the hub
+  // Agent status comes from the hub over the local (default-namespace) socket.
+  // No agent key is needed: this is a read-only status for the operator UI.
   useEffect(() => {
     ensureAgentSocket();
-    if (!agentSocket) return;
-    agentSocket.on("agent:status", (data: any) => {
-      setHubStatus(data);
+    const sock = agentSocket;
+    if (!sock) return;
+    const onStatus = (data: any) => {
+      setHubStatus((prev) => ({ ...prev, ...data, connected: true }));
       setAgentModeLocal(!!data.agentMode);
-      if (data.agentCallbackUrl != null) setCallbackUrl(data.agentCallbackUrl);
-    });
-    return () => {
-      if (agentSocket) {
-        agentSocket.off("agent:status");
+      if (data.agentCallbackUrl !== undefined && !callbackDirtyRef.current) {
+        setCallbackUrl(data.agentCallbackUrl);
       }
+    };
+    const onConnect = () => {
+      setHubStatus((prev) => ({ ...prev, connected: true }));
+      sock.emit("agent:get-status");
+    };
+    const onDisconnect = () => setHubStatus((prev) => ({ ...prev, connected: false }));
+    sock.on("agent:status", onStatus);
+    sock.on("connect", onConnect);
+    sock.on("disconnect", onDisconnect);
+    if (sock.connected) onConnect();
+    const iv = setInterval(() => {
+      if (sock.connected) sock.emit("agent:get-status");
+    }, 5000);
+    return () => {
+      clearInterval(iv);
+      sock.off("agent:status", onStatus);
+      sock.off("connect", onConnect);
+      sock.off("disconnect", onDisconnect);
     };
   }, []);
 
-  async function testConnection() {
+  function testConnection() {
     const { obsUrl } = store.getState();
     setTestStatus("testing");
     setTestMessage("");
-    // OBS password comes from the hub env (OBS_PASSWORD), not from browser state
-    const client = new ObsWebSocketClient(obsUrl, "");
-    try {
-      await client.connect();
-      setTestStatus("success");
-      setTestMessage("Connected successfully");
-      client.disconnect();
-    } catch (err: any) {
+    ensureAgentSocket();
+    const sock = agentSocket;
+    if (!sock || !sock.connected) {
       setTestStatus("error");
-      setTestMessage(err?.message ?? "Connection failed");
+      setTestMessage("Hub not reachable");
+      return;
     }
+    // The hub tests OBS with its own env credentials (OBS_PASSWORD)
+    sock
+      .timeout(10000)
+      .emit("obs:test", { url: obsUrl }, (err: Error | null, result: { ok: boolean; error?: string }) => {
+        if (err) {
+          setTestStatus("error");
+          setTestMessage("Hub did not respond");
+        } else if (result?.ok) {
+          setTestStatus("success");
+          setTestMessage("Connected successfully");
+        } else {
+          setTestStatus("error");
+          setTestMessage(result?.error ?? "Connection failed");
+        }
+      });
   }
 
-  async function saveCallbackUrl() {
-    if (!callbackUrl) return;
+  function saveCallbackUrl() {
+    ensureAgentSocket();
+    const sock = agentSocket;
+    if (!sock) return;
     setSaving(true);
-    try {
-      const res = await fetch("/api/agent", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          command: "hub:set-callback-url",
-          args: { url: callbackUrl },
-        }),
+    sock
+      .timeout(5000)
+      .emit("agent:set-callback-url", callbackUrl ?? "", (err: Error | null, result: any) => {
+        setSaving(false);
+        if (!err && result?.ok) {
+          callbackDirtyRef.current = false;
+          setCallbackUrl(result.agentCallbackUrl ?? null);
+          setHubStatus((prev) => ({ ...prev, ...result, connected: true }));
+        }
       });
-      if (res.ok) {
-        const data = await res.json();
-        setHubStatus(data);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setSaving(false);
-    }
   }
 
   return (
@@ -336,7 +336,10 @@ export default function SettingsPage() {
                     <input
                       type="text"
                       value={callbackUrl ?? ""}
-                      onChange={(e) => setCallbackUrl(e.target.value || null)}
+                      onChange={(e) => {
+                        callbackDirtyRef.current = true;
+                        setCallbackUrl(e.target.value || null);
+                      }}
                       placeholder="https://your-agent.example.com/agent-callback"
                       className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-3 border border-zinc-700 focus:outline-none focus:border-zinc-500"
                     />

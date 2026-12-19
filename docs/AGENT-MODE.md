@@ -22,6 +22,7 @@ Hub (socket-server.mjs, port 3002)
 
 1. Copy `.env.example` to `.env` (hub).
 2. Set `AGENT_API_KEY` — **required**. If unset, Agent Mode returns 403 on all routes.
+   Then switch Agent Mode on (see *Enabling Agent Mode*).
 3. Optionally set `AGENT_ADMIN_KEY` for admin-only commands. The admin key also works as
    an agent key (any command).
 4. Optionally set `AGENT_ALLOWED_SCENES` to restrict `obs.scene` to specific scene names.
@@ -31,6 +32,34 @@ Hub (socket-server.mjs, port 3002)
 7. Set `OBS_URL` and `OBS_PASSWORD` for the hub's OBS WebSocket connection.
 8. Start the hub: `npm run socket` (or `npm run dev` which starts both).
 9. Start Next.js: `npm run dev` (port 3001).
+
+## Enabling Agent Mode
+
+Setting `AGENT_API_KEY` only makes Agent Mode *available*. The hub starts with Agent Mode
+**off**, and every `POST /agent/command` returns `403` until it is switched on. It lives in
+hub memory, so it is off again after every hub restart. There are two ways to switch it:
+
+1. **Settings toggle (local operator UI).** Open `/settings` and flip **Agent Mode** on. The
+   page talks to the hub on its default Socket.io namespace (`agent:set-enabled`), which
+   needs no key: it is the local operator's control, like the Freeze button. The page reads
+   the hub's status the same way (`agent:get-status`, read-only) and saves the callback URL
+   with `agent:set-callback-url`, so it never needs an agent key.
+2. **`/agent` namespace with the admin key.** An agent connected to the `/agent` namespace
+   with `auth: { token: AGENT_ADMIN_KEY }` can emit `agent:set-enabled` with `true`/`false`.
+   The regular `AGENT_API_KEY` is refused (`agent:error`).
+
+```js
+import { io } from "socket.io-client";
+const admin = io("http://localhost:3002/agent", { auth: { token: process.env.AGENT_ADMIN_KEY } });
+admin.emit("agent:set-enabled", true);
+admin.on("agent:status", (s) => console.log(s.agentMode)); // true
+```
+
+Both paths broadcast `agent:status` to the default namespace (Settings) and to `/agent`.
+
+> The default namespace is unauthenticated by design: it is how the local UI on the
+> operator's machine talks to the hub. Don't expose the hub port (3002) beyond the machine
+> or a trusted network.
 
 ## Authentication
 
@@ -49,8 +78,12 @@ io("http://localhost:3002/agent", { auth: { token: "AGENT_API_KEY" } })
 If `AGENT_API_KEY` is not set in the hub env, all agent routes return `403`.
 
 Admin commands (`obs.startStream`, `obs.stopStream`, `obs.startRecord`, `obs.stopRecord`,
-`obs.request`, `hub:set-callback-url`, `agent:freeze`, `agent:set-enabled`) require the
-`AGENT_ADMIN_KEY`. The admin key also works as a regular agent key.
+`obs.request`, `hub:set-callback-url`) require the `AGENT_ADMIN_KEY`; with the agent key they
+return `403`. On the `/agent` socket, `agent:freeze` and `agent:set-enabled` also require the
+admin key. The admin key also works as a regular agent key.
+
+The local operator UI is the exception: the Settings toggle, the Settings callback URL field
+and the Controls **Freeze** button use the default namespace and need no key.
 
 ## Endpoints
 
@@ -89,6 +122,25 @@ Response:
 }
 ```
 
+Failures carry `"ok": false` and an `error` message, with a matching HTTP status.
+
+### Status codes
+
+| Status | When |
+|--------|------|
+| `200` | Command succeeded (`ok: true`). Only successes return 200. |
+| `400` | Bad request: invalid JSON or non-object body, missing or unknown `command`, missing args, unknown `tab`, unknown `overlayId`, unknown prop key, wrong prop type or out-of-range value, `tab.go` with no enabled overlays, invalid callback URL |
+| `401` | Missing `Authorization` header or wrong key |
+| `403` | `AGENT_API_KEY` not set on the hub; Agent Mode is off (enable it first); admin-only command sent with the agent key; scene not in `AGENT_ALLOWED_SCENES`; prop not in `AGENT_LIVE_PATCH_ALLOW` |
+| `423` | Frozen (kill switch on). Every command returns 423 while frozen, reads included (auth and the Agent Mode off check run first, so 401/403 can still come before it) |
+| `429` | Rate limited; body has `retryAfterMs` |
+| `503` | OBS is not connected (OBS commands) |
+| `502` | OBS is connected but rejected the request (e.g. bad `obs.request`) |
+| `500` | Unexpected hub error |
+
+`423` and `429` responses are never stored under an `idempotencyKey`, so retrying with the
+same key after unfreezing or waiting runs the command.
+
 ## Agent Commands
 
 | Command | Args | Description | Admin? |
@@ -106,7 +158,14 @@ Response:
 | `obs.startRecord` | — | Start OBS recording | **Yes** |
 | `obs.stopRecord` | — | Stop OBS recording | **Yes** |
 | `obs.request` | `{ requestType, requestData? }` | Raw obs-websocket v5 passthrough | **Yes** |
-| `hub:set-callback-url` | `{ url }` | Set the webhook callback URL | No |
+| `hub:set-callback-url` | `{ url }` | Set the webhook callback URL (http/https; empty clears) | **Yes** |
+
+### Tabs
+
+The hub seeds five preview tabs before any browser connects: `green`, `yellow`, `blue`,
+`purple`, `red` (empty overlays and props). Once the operator UI connects, its state (with
+the same five tabs) replaces the hub's. If a client sends a null state, the hub falls back
+to these defaults.
 
 ### Tab convention
 
@@ -125,9 +184,25 @@ Connect to `http://localhost:3002/agent`. Events:
 | Event | Data |
 |-------|------|
 | `agent:status` | `{ agentMode, agentApiKeySet, agentCallbackUrl, obsConnected, frozen }` |
-| `agent:frozen` | `{ frozen: boolean }` |
+| `agent:frozen` | `boolean` (default namespace) |
 | `agent.command` | `{ command, args, result, ok }` |
-| `agent.event` | `{ type: "overlay.entered" \| "overlay.left" \| "transition.done", ... }` |
+| `agent.event` | `{ type: "overlay.entered" \| "overlay.left" \| "transition.done" \| "obs.connected" \| "obs.disconnected", ... }` |
+
+`tab.go` emits `overlay.left` for each overlay leaving, `overlay.entered` for each overlay
+entering, then `transition.done`. With `animate: false` they fire immediately in that order;
+otherwise each fires after its overlay's animation time and `transition.done` comes last.
+`obs.connected` / `obs.disconnected` fire only when the OBS connection state changes, not on
+every reconnect attempt.
+
+### Default namespace (local operator UI, no key)
+
+| Emit | Payload | Reply |
+|------|---------|-------|
+| `agent:get-status` | — | ack + `agent:status` with the status object |
+| `agent:set-enabled` | `boolean` | ack `{ ok, ...status }`; broadcasts `agent:status` |
+| `agent:set-callback-url` | `string` (empty clears) | ack `{ ok, ...status }` or `{ ok: false, error }` |
+| `agent:freeze` | `boolean` | broadcasts `agent:frozen` and `agent:status` |
+| `obs:test` | `{ url? }` | ack `{ ok, url, error? }`, tested with the hub's `OBS_PASSWORD` |
 
 ### Webhook (`AGENT_CALLBACK_URL`)
 
@@ -155,12 +230,24 @@ Every command is appended as JSON lines to `logs/agent.log`:
 ```
 
 ### Freeze kill switch
-A **Freeze** toggle on the Controls page (big red button) sets `agentFrozen` in the hub.
-When frozen, all agent write commands return `423` until unfrozen.
+The **Freeze** button on the Controls page (big red button) sets `agentFrozen` in the hub.
+It talks to the hub on the default namespace and needs no key. Agents can also freeze via
+`agent:freeze` on the `/agent` socket, which requires the admin key.
+While frozen, **all** commands (reads and writes) return `423` until unfrozen.
 
 ### OBS scene allowlist
 `obs.scene` only works on scene names listed in `AGENT_ALLOWED_SCENES` (comma-separated).
 If empty, all scenes are allowed.
+
+## Testing
+
+```bash
+npm run test:agent
+```
+
+Starts the hub on a free port with `AGENT_API_KEY=k AGENT_ADMIN_KEY=a` and a stub overlay
+schema, then checks auth, the Settings-style toggle, status codes, freeze, rate limiting,
+idempotency, seeded tabs and `tab.go` event order. Exits non-zero on any failure.
 
 ## Example curl commands
 
@@ -201,10 +288,11 @@ curl -H "Authorization: Bearer $ADMIN_KEY" -X POST http://localhost:3001/api/age
 |------|---------|
 | `socket-server.mjs` | Hub — owns agent state, auth, rate limiting, audit log, OBS client, HTTP routes |
 | `lib/state-ops.ts` / `lib/state-ops.js` | Pure state transformations shared by store and hub |
-| `lib/store.ts` | Browser store — delegates to state-ops, sends `agent:set-enabled` socket event |
+| `lib/store.ts` | Browser store — delegates to state-ops, syncs state with the hub |
 | `app/api/agent/route.ts` | Thin proxy → hub |
 | `app/api/overlays/schema/route.ts` | Overlay schema for validation and animation timing |
-| `app/settings/page.tsx` | Agent Mode toggle + callback URL + status polling |
+| `app/settings/page.tsx` | Agent Mode toggle, callback URL, hub status and OBS test (all over the default socket namespace) |
+| `scripts/test-agent-mode.mjs` | `npm run test:agent` — integration test for the hub |
 | `app/controls/page.tsx` | Freeze kill-switch button |
 | `.env.example` | Required environment variables |
 | `logs/agent.log` | Audit log (gitignored) |

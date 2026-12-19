@@ -514,17 +514,3 @@ export class ObsWebSocketClient {
     return this.sendRequest("SetSceneItemBlendMode", { sceneName, sceneItemId, blendMode });
   }
 }
-
-export function getObsClient() {
-  if (typeof window === "undefined") return null;
-  const raw = localStorage.getItem("vmix-ov-state-v2");
-  if (!raw) return null;
-  try {
-    const state = JSON.parse(raw);
-    const url = state.obsUrl || "ws://localhost:4455";
-    const password = state.obsPassword || "";
-    return new ObsWebSocketClient(url, password);
-  } catch {
-    return null;
-  }
-}
