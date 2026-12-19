@@ -37,9 +37,6 @@ const ribbonServerSnapshot: AppState = {
   sceneTransitionVideoEndedAt: null,
   previewTabs: {},
   activePreviewTab: "green",
-  agentMode: false,
-  agentApiKey: "",
-  agentCallbackUrl: null,
 };
 
 interface StagingPanelProps {

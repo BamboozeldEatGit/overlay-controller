@@ -23,9 +23,6 @@ const serverSnapshot: AppState = {
   sceneTransitionVideoEndedAt: null,
   previewTabs: {},
   activePreviewTab: "green",
-  agentMode: false,
-  agentApiKey: "",
-  agentCallbackUrl: null,
 };
 const getServerSnapshot = () => serverSnapshot;
 

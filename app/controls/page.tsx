@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowRight, Check, Eye, EyeOff, Film, RefreshCw, Search, Settings, Trash2 } from "lucide-react";
+import { ArrowRight, Check, Eye, EyeOff, Film, Pause, Play, RefreshCw, Search, Settings, StopCircle, Trash2 } from "lucide-react";
+import { io, type Socket } from "socket.io-client";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -82,9 +83,6 @@ const ribbonServerSnapshot: AppState = {
   sceneTransitionVideoEndedAt: null,
   previewTabs: {},
   activePreviewTab: "green",
-  agentMode: false,
-  agentApiKey: "",
-  agentCallbackUrl: null,
 };
 
 const DEFAULT_VMIX_URL = "http://127.0.0.1:8088/api";
@@ -814,6 +812,30 @@ export default function ControlsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const buses = useProgramBuses();
   const stagedCount = state.addedOverlays?.length ?? 0;
+  const [freeze, setFreeze] = useState(false);
+  const [hubStatus, setHubStatus] = useState<{ frozen?: boolean }>({});
+  let ctrlSocket: Socket | null = null;
+
+  function ensureCtrlSocket() {
+    if (ctrlSocket || typeof window === "undefined") return;
+    ctrlSocket = io("http://localhost:3002", {
+      transports: ["websocket", "polling"],
+    });
+  }
+
+  useEffect(() => {
+    ensureCtrlSocket();
+    if (!ctrlSocket) return;
+    ctrlSocket.on("agent:frozen", (frozen: boolean) => {
+      setFreeze(!!frozen);
+      setHubStatus({ frozen: !!frozen });
+    });
+    return () => {
+      if (ctrlSocket) {
+        ctrlSocket.off("agent:frozen");
+      }
+    };
+  }, []);
 
   const filteredOverlays = overlays.filter((o) => {
     const q = query.trim().toLowerCase();
@@ -939,6 +961,25 @@ export default function ControlsPage() {
           <Settings className="size-4" />
         </a>
         <StatusChip />
+        {hubStatus !== undefined && (
+          <button
+            onClick={() => {
+              const next = !freeze;
+              setFreeze(next);
+              if (ctrlSocket) {
+                ctrlSocket.emit("agent:freeze", next);
+              }
+            }}
+            title={freeze ? "Unfreeze agent mode" : "Freeze agent mode (kill switch)"}
+            className={`p-1 rounded transition-colors ${
+              freeze
+                ? "bg-red-600 text-white hover:bg-red-500"
+                : "text-zinc-500 hover:text-red-400 hover:bg-zinc-800"
+            }`}
+          >
+            {freeze ? <StopCircle className="size-4" /> : <Pause className="size-4" />}
+          </button>
+        )}
       </header>
 
       <div className="flex flex-1 min-h-0">

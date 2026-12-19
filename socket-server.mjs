@@ -1,5 +1,10 @@
 import { createServer } from "http";
 import { Server } from "socket.io";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync } from "fs";
+import { join } from "path";
+import { createRequire } from "module";
+
+const require = createRequire(import.meta.url);
 
 const PORT = process.env.SOCKET_PORT ? parseInt(process.env.SOCKET_PORT) : 3002;
 const VMIX_URL = process.env.VMIX_URL || "http://127.0.0.1:8088/api";
@@ -7,10 +12,537 @@ const VMIX_POLL_MS = process.env.VMIX_POLL_MS ? parseInt(process.env.VMIX_POLL_M
 const OBS_RECONNECT_MS = 5000;
 const BROWSER_TITLE_PREFIX = "Overlay ";
 
-const httpServer = createServer();
-const io = new Server(httpServer, {
-  cors: { origin: "*" },
-});
+// ---------------------------------------------------------------------------
+// Agent Mode configuration (from env)
+// ---------------------------------------------------------------------------
+const AGENT_API_KEY = process.env.AGENT_API_KEY || null;
+const AGENT_ADMIN_KEY = process.env.AGENT_ADMIN_KEY || null;
+const AGENT_CALLBACK_URL = process.env.AGENT_CALLBACK_URL || null;
+const AGENT_ALLOWED_SCENES = (process.env.AGENT_ALLOWED_SCENES || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+// If AGENT_API_KEY is not set, agent mode is off entirely.
+const AGENT_ENABLED = !!AGENT_API_KEY;
+
+// ---------------------------------------------------------------------------
+// Agent Mode runtime state (owned by the hub, not the browser)
+// ---------------------------------------------------------------------------
+let agentMode = false;
+let agentCallbackUrl = AGENT_CALLBACK_URL || null;
+let agentFrozen = false; // kill switch
+
+// Rate limiting: 10 commands per second overall, 1 tab.go every 2s
+const rateLimitState = {
+  commandTimestamps: [],
+  lastTabGo: 0,
+};
+
+function rateLimitCheck(command) {
+  const now = Date.now();
+  // Overall: 10 commands per second
+  rateLimitState.commandTimestamps = rateLimitState.commandTimestamps.filter(
+    (t) => now - t < 1000
+  );
+  if (rateLimitState.commandTimestamps.length >= 10) {
+    const oldest = Math.min(...rateLimitState.commandTimestamps);
+    return { ok: false, retryAfterMs: oldest + 1000 - now };
+  }
+  // tab.go: 1 per 2 seconds
+  if (command === "tab.go" && now - rateLimitState.lastTabGo < 2000) {
+    return { ok: false, retryAfterMs: 2000 - (now - rateLimitState.lastTabGo) };
+  }
+  rateLimitState.commandTimestamps.push(now);
+  if (command === "tab.go") rateLimitState.lastTabGo = now;
+  return { ok: true };
+}
+
+// Idempotency: remember last 500 keys for 10 minutes
+const idempotencyCache = new Map(); // key => { result, status, expiresAt }
+const IDEMPOTENCY_TTL = 10 * 60 * 1000;
+const IDEMPOTENCY_MAX = 500;
+
+function idempotencyCheck(key) {
+  if (!key) return null;
+  const entry = idempotencyCache.get(key);
+  if (entry && entry.expiresAt > Date.now()) {
+    return entry;
+  }
+  return null;
+}
+
+function idempotencyStore(key, result, status) {
+  if (!key) return;
+  // Clean expired
+  const now = Date.now();
+  for (const [k, v] of idempotencyCache.entries()) {
+    if (v.expiresAt <= now) idempotencyCache.delete(k);
+  }
+  if (idempotencyCache.size >= IDEMPOTENCY_MAX) {
+    // Remove oldest
+    const firstKey = idempotencyCache.keys().next().value;
+    if (firstKey !== undefined) idempotencyCache.delete(firstKey);
+  }
+  idempotencyCache.set(key, {
+    result,
+    status,
+    expiresAt: now + IDEMPOTENCY_TTL,
+  });
+}
+
+// Audit log
+const LOG_DIR = join(process.cwd(), "logs");
+const LOG_FILE = join(LOG_DIR, "agent.log");
+if (!existsSync(LOG_DIR)) {
+  mkdirSync(LOG_DIR, { recursive: true });
+}
+
+function auditLog(command, args, result, ok) {
+  const line = JSON.stringify({
+    time: new Date().toISOString(),
+    command,
+    args,
+    result,
+    ok,
+  });
+  try {
+    appendFileSync(LOG_FILE, line + "\n");
+  } catch {
+    // ignore log errors
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Callback URL posting
+// ---------------------------------------------------------------------------
+async function postCallback(eventType, payload) {
+  if (!agentCallbackUrl) return;
+  try {
+    await fetch(agentCallbackUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: eventType, ...payload, time: new Date().toISOString() }),
+    });
+  } catch {
+    // ignore callback errors
+  }
+}
+
+// ---------------------------------------------------------------------------
+// State operations (from lib/state-ops.js)
+// ---------------------------------------------------------------------------
+const stateOps = require("./lib/state-ops");
+
+// Helper: get a deep copy of relayState or default
+function getRelayState() {
+  if (relayState) return JSON.parse(JSON.stringify(relayState));
+  return null;
+}
+
+// Helper: apply a state-op and emit
+function applyStateOp(fn, ...args) {
+  if (!relayState) return { ok: false, error: "No relay state" };
+  const next = fn(relayState, ...args);
+  relayState = next;
+  io.emit("state:update", relayState);
+  return { ok: true, state: relayState };
+}
+
+// ---------------------------------------------------------------------------
+// Agent command handler
+// ---------------------------------------------------------------------------
+async function handleAgentCommand(command, args, apiKey) {
+  switch (command) {
+    case "overlays.list": {
+      // Fetch schema from the Next.js app
+      try {
+        const res = await fetch(
+          `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3001"}/api/overlays/schema`,
+          { cache: "no-store" }
+        );
+        if (res.ok) return (await res.json()).overlays;
+        return { ok: false, error: "Failed to fetch overlay schema" };
+      } catch {
+        return { ok: false, error: "Overlay schema endpoint unreachable" };
+      }
+    }
+
+    case "state.get": {
+      if (!relayState) return { ok: false, error: "No relay state" };
+      const tabs = {};
+      for (const [tabId, tab] of Object.entries(relayState.previewTabs || {})) {
+        tabs[tabId] = {
+          name: tab.name,
+          color: tab.color,
+          nextSourceKey: tab.nextSourceKey,
+          overlays: tab.overlays.filter((o) => o.enabled).map((o) => o.id),
+          overlayProps: tab.overlayProps,
+        };
+      }
+      return {
+        ok: true,
+        preview: relayState.preview.filter((o) => o.enabled),
+        live: relayState.live.filter((o) => o.enabled),
+        liveOverlayProps: relayState.liveOverlayProps,
+        tabs,
+        activePreviewTab: relayState.activePreviewTab,
+        broadcastMode: relayState.broadcastMode,
+      };
+    }
+
+    case "tab.stage": {
+      const { tab, overlayId, props, enabled } = args;
+      if (!tab || !overlayId) return { ok: false, error: "Missing tab or overlayId" };
+
+      // Validate overlay exists in schema
+      // (lightweight check - the hub doesn't have the registry, just check it's a string)
+      if (typeof overlayId !== "string") return { ok: false, error: "overlayId must be a string" };
+
+      // Ensure the overlay is in the tab's overlay list
+      const tabState = relayState?.previewTabs?.[tab];
+      if (!tabState) return { ok: false, error: `Unknown tab: ${tab}` };
+
+      // Add overlay to tab if not present
+      let overlays = tabState.overlays;
+      if (!overlays.some((o) => o.id === overlayId)) {
+        overlays = [...overlays, { id: overlayId, enabled: false, offsetX: 0, offsetY: 0 }];
+      }
+
+      // Set enabled state
+      const enabledState = enabled !== undefined ? enabled : true;
+
+      // Apply props
+      let overlayProps = { ...tabState.overlayProps };
+      if (props) {
+        overlayProps = {
+          ...overlayProps,
+          [overlayId]: { ...overlayProps[overlayId], ...props },
+        };
+      }
+
+      let next = {
+        ...relayState,
+        previewTabs: {
+          ...relayState.previewTabs,
+          [tab]: {
+            ...tabState,
+            overlays: overlays.map((o) =>
+              o.id === overlayId ? { ...o, enabled: enabledState } : o
+            ),
+            overlayProps,
+          },
+        },
+      };
+
+      if (next.activePreviewTab === tab) {
+        next = {
+          ...next,
+          preview: next.previewTabs[tab].overlays.map((o) => ({ ...o })),
+          previewOverlayProps: JSON.parse(JSON.stringify(next.previewTabs[tab].overlayProps)),
+        };
+      }
+
+      relayState = next;
+      io.emit("state:update", relayState);
+
+      // Emit overlay.entered event
+      if (enabledState) {
+        io.to("agent").emit("agent.event", {
+          type: "overlay.entered",
+          tab,
+          overlayId,
+        });
+        postCallback("overlay.entered", { tab, overlayId });
+      }
+
+      return { ok: true, tab, overlayId, enabled: enabledState };
+    }
+
+    case "tab.clear": {
+      const { tab } = args;
+      if (!tab) return { ok: false, error: "Missing tab" };
+      const tabState = relayState?.previewTabs?.[tab];
+      if (!tabState) return { ok: false, error: `Unknown tab: ${tab}` };
+
+      let next = {
+        ...relayState,
+        previewTabs: {
+          ...relayState.previewTabs,
+          [tab]: {
+            ...tabState,
+            overlays: tabState.overlays.map((o) => ({ ...o, enabled: false })),
+            overlayProps: {},
+          },
+        },
+      };
+
+      if (next.activePreviewTab === tab) {
+        next = {
+          ...next,
+          preview: next.preview.map((o) => ({ ...o, enabled: false })),
+          previewOverlayProps: {},
+        };
+      }
+
+      relayState = next;
+      io.emit("state:update", relayState);
+      return { ok: true, tab };
+    }
+
+    case "tab.go": {
+      const { tab, animate = true } = args;
+      if (!tab) return { ok: false, error: "Missing tab" };
+
+      const tabState = relayState?.previewTabs?.[tab];
+      if (!tabState) return { ok: false, error: `Unknown tab: ${tab}` };
+
+      const enabledOverlays = tabState.overlays.filter((o) => o.enabled);
+
+      if (enabledOverlays.length === 0) {
+        return { ok: false, error: `No overlays enabled in tab: ${tab}` };
+      }
+
+      // Transition the tab to live
+      relayState = {
+        ...relayState,
+        live: enabledOverlays.map((o) => ({ ...o })),
+        liveOverlayProps: JSON.parse(JSON.stringify(tabState.overlayProps)),
+        transitionSource: "manual",
+        disableAnimation: !animate,
+      };
+      io.emit("state:update", relayState);
+
+      // Schedule overlay.entered / overlay.left events based on animation times
+      // We need the schema for animation durations. Fetch it.
+      let animationTimes = {};
+      try {
+        const res = await fetch(
+          `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3001"}/api/overlays/schema`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const schema = (await res.json()).overlays;
+          for (const o of schema) {
+            animationTimes[o.id] = {
+              enter: o.animation?.enter ?? 0,
+              leave: o.animation?.leave ?? 0,
+            };
+          }
+        }
+      } catch {
+        // ignore, use defaults
+      }
+
+      // Determine what's leaving (currently live but not in new tab)
+      const currentLiveIds = new Set(
+        (relayState.live || []).map((o) => o.id)
+      );
+      const newLiveIds = new Set(enabledOverlays.map((o) => o.id));
+
+      // Emit overlay.left for overlays leaving
+      for (const id of currentLiveIds) {
+        if (!newLiveIds.has(id)) {
+          const leaveMs = animationTimes[id]?.leave ?? 350;
+          setTimeout(() => {
+            io.to("agent").emit("agent.event", {
+              type: "overlay.left",
+              overlayId: id,
+            });
+            postCallback("overlay.left", { overlayId: id });
+          }, leaveMs);
+        }
+      }
+
+      // Emit overlay.entered for overlays entering
+      for (const ov of enabledOverlays) {
+        const enterMs = animationTimes[ov.id]?.enter ?? 1200;
+        setTimeout(() => {
+          io.to("agent").emit("agent.event", {
+            type: "overlay.entered",
+            tab,
+            overlayId: ov.id,
+          });
+          postCallback("overlay.entered", { tab, overlayId: ov.id });
+        }, animate ? enterMs : 0);
+      }
+
+      // Emit transition.done after all animations
+      const maxTime = Math.max(
+        ...enabledOverlays.map((o) => animationTimes[o.id]?.enter ?? 1200),
+        ...Array.from(currentLiveIds).filter((id) => !newLiveIds.has(id)).map((id) => animationTimes[id]?.leave ?? 350),
+        0
+      );
+      setTimeout(() => {
+        io.to("agent").emit("agent.event", { type: "transition.done", tab });
+        postCallback("transition.done", { tab });
+      }, animate ? maxTime : 0);
+
+      return { ok: true, tab, overlays: enabledOverlays.map((o) => o.id) };
+    }
+
+    case "live.patch": {
+      const { overlayId, props } = args;
+      if (!overlayId || !props) return { ok: false, error: "Missing overlayId or props" };
+      if (!relayState) return { ok: false, error: "No relay state" };
+
+      relayState = {
+        ...relayState,
+        liveOverlayProps: {
+          ...relayState.liveOverlayProps,
+          [overlayId]: {
+            ...relayState.liveOverlayProps[overlayId],
+            ...props,
+          },
+        },
+      };
+      io.emit("state:update", relayState);
+      return { ok: true, overlayId, props };
+    }
+
+    case "live.hide": {
+      const { overlayId } = args;
+      if (!overlayId) return { ok: false, error: "Missing overlayId" };
+      if (!relayState) return { ok: false, error: "No relay state" };
+
+      // Remove from live
+      relayState = {
+        ...relayState,
+        live: (relayState.live || []).filter((o) => o.id !== overlayId),
+        liveOverlayProps: {
+          ...relayState.liveOverlayProps,
+          [overlayId]: undefined,
+        },
+      };
+      delete relayState.liveOverlayProps[overlayId];
+      io.emit("state:update", relayState);
+
+      // Play leave animation
+      let leaveMs = 350;
+      try {
+        const res = await fetch(
+          `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3001"}/api/overlays/schema`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const schema = (await res.json()).overlays;
+          const o = schema.find((x) => x.id === overlayId);
+          if (o) leaveMs = o.animation?.leave ?? 350;
+        }
+      } catch {
+        // ignore
+      }
+
+      setTimeout(() => {
+        io.to("agent").emit("agent.event", { type: "overlay.left", overlayId });
+        postCallback("overlay.left", { overlayId });
+      }, leaveMs);
+
+      return { ok: true, overlayId };
+    }
+
+    case "obs.scene": {
+      const { name } = args;
+      if (!name) return { ok: false, error: "Missing scene name" };
+
+      // Check allowed scenes
+      if (
+        AGENT_ALLOWED_SCENES.length > 0 &&
+        !AGENT_ALLOWED_SCENES.includes(name)
+      ) {
+        return { ok: false, error: `Scene not allowed: ${name}` };
+      }
+
+      if (!obsClient || !obsClient.isConnected) {
+        return { ok: false, error: "OBS not connected" };
+      }
+
+      try {
+        await obsClient.setCurrentProgramScene(name);
+        return { ok: true, scene: name };
+      } catch (err) {
+        return { ok: false, error: err?.message ?? "Failed to switch scene" };
+      }
+    }
+
+    case "obs.startStream":
+    case "obs.stopStream":
+    case "obs.startRecord":
+    case "obs.stopRecord": {
+      // Admin-only
+      if (!AGENT_ADMIN_KEY || apiKey !== AGENT_ADMIN_KEY) {
+        return { ok: false, error: "Admin key required" };
+      }
+      if (!obsClient || !obsClient.isConnected) {
+        return { ok: false, error: "OBS not connected" };
+      }
+      const action = command.replace("obs.", "");
+      try {
+        if (action === "startStream") await obsClient.startStream();
+        else if (action === "stopStream") await obsClient.stopStream();
+        else if (action === "startRecord") await obsClient.startRecord();
+        else if (action === "stopRecord") await obsClient.stopRecord();
+        return { ok: true, action };
+      } catch (err) {
+        return { ok: false, error: err?.message ?? `Failed to ${action}` };
+      }
+    }
+
+    case "obs.request": {
+      // Admin-only passthrough to any obs-websocket v5 request
+      if (!AGENT_ADMIN_KEY || apiKey !== AGENT_ADMIN_KEY) {
+        return { ok: false, error: "Admin key required" };
+      }
+      if (!obsClient || !obsClient.isConnected) {
+        return { ok: false, error: "OBS not connected" };
+      }
+      const { requestType, requestData } = args;
+      if (!requestType) return { ok: false, error: "Missing requestType" };
+      try {
+        const result = await obsClient.sendRequest(requestType, requestData || {});
+        return { ok: true, result };
+      } catch (err) {
+        return { ok: false, error: err?.message ?? "OBS request failed" };
+      }
+    }
+
+    case "hub:set-callback-url": {
+      const { url } = args;
+      agentCallbackUrl = url || null;
+      return { ok: true, agentCallbackUrl };
+    }
+
+    default:
+      return { ok: false, error: `Unknown command: ${command}` };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Auth helper
+// ---------------------------------------------------------------------------
+function checkAuth(req) {
+  if (!AGENT_ENABLED) return { ok: false, status: 403, error: "Agent mode is not enabled on the hub" };
+  const auth = req.headers.get("authorization");
+  if (!auth || !auth.startsWith("Bearer ")) {
+    return { ok: false, status: 401, error: "Missing or invalid Authorization header" };
+  }
+  const key = auth.slice(7).trim();
+  if (key !== AGENT_API_KEY) {
+    return { ok: false, status: 401, error: "Invalid agent API key" };
+  }
+  return { ok: true };
+}
+
+function checkAdminAuth(req) {
+  const authCheck = checkAuth(req);
+  if (!authCheck.ok) return authCheck;
+  const auth = req.headers.get("authorization");
+  const key = auth.slice(7).trim();
+  if (!AGENT_ADMIN_KEY || key !== AGENT_ADMIN_KEY) {
+    return { ok: false, status: 403, error: "Admin key required" };
+  }
+  return { ok: true };
+}
 
 // ---------------------------------------------------------------------------
 // Shared store relay (multi-browser state sync) — kept from before
@@ -786,6 +1318,49 @@ io.on("connection", (socket) => {
 });
 
 // ---------------------------------------------------------------------------
+// Agent Socket.io namespace — for realtime events back to agents
+// ---------------------------------------------------------------------------
+const agentNs = io.of("/agent");
+agentNs.on("connection", (socket) => {
+  socket.join("agent");
+
+  socket.on("agent:set-enabled", (enabled) => {
+    agentMode = !!enabled;
+    agentNs.emit("agent:status", {
+      agentMode,
+      agentApiKeySet: !!AGENT_API_KEY,
+      agentCallbackUrl,
+      obsConnected: !!obsClient?.isConnected,
+      frozen: agentFrozen,
+    });
+    // Also broadcast frozen state to all clients
+    io.emit("agent:frozen", agentFrozen);
+  });
+
+  socket.on("agent:freeze", (frozen) => {
+    agentFrozen = !!frozen;
+    io.emit("agent:frozen", agentFrozen);
+    agentNs.emit("agent:status", {
+      agentMode,
+      agentApiKeySet: !!AGENT_API_KEY,
+      agentCallbackUrl,
+      obsConnected: !!obsClient?.isConnected,
+      frozen: agentFrozen,
+    });
+  });
+
+  socket.on("agent:get-status", () => {
+    socket.emit("agent:status", {
+      agentMode,
+      agentApiKeySet: !!AGENT_API_KEY,
+      agentCallbackUrl,
+      obsConnected: !!obsClient?.isConnected,
+      frozen: agentFrozen,
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Startup
 // ---------------------------------------------------------------------------
 pollVmix();
@@ -795,6 +1370,120 @@ setInterval(() => {
   refreshObsState();
   io.emit("obs:event", { type: "__ping__", data: {} });
 }, 5000);
+
+// ---------------------------------------------------------------------------
+// Agent HTTP routes
+// ---------------------------------------------------------------------------
+httpServer.on("request", async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  const pathname = url.pathname;
+
+  // --- GET /agent/status ---
+  if (pathname === "/agent/status" && req.method === "GET") {
+    const auth = checkAuth(req);
+    if (!auth.ok) {
+      res.writeHead(auth.status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: auth.error }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        agentMode,
+        agentApiKeySet: !!AGENT_API_KEY,
+        agentCallbackUrl,
+        obsConnected: !!obsClient?.isConnected,
+        frozen: agentFrozen,
+      })
+    );
+    return;
+  }
+
+  // --- POST /agent/command ---
+  if (pathname === "/agent/command" && req.method === "POST") {
+    const auth = checkAuth(req);
+    if (!auth.ok) {
+      res.writeHead(auth.status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: auth.error }));
+      return;
+    }
+    if (agentFrozen) {
+      res.writeHead(423, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Agent mode is frozen (kill switch active)" }));
+      return;
+    }
+
+    let body;
+    try {
+      body = await new Promise((resolve, reject) => {
+        let data = "";
+        req.on("data", (chunk) => (data += chunk));
+        req.on("end", () => resolve(data ? JSON.parse(data) : {}));
+        req.on("error", reject);
+      });
+    } catch {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Invalid JSON body" }));
+      return;
+    }
+
+    const { command, args = {}, idempotencyKey } = body;
+
+    // Extract the API key from the auth header for admin checks
+    const authHeader = req.headers.get("authorization") || "";
+    const apiKey = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+
+    // Idempotency check
+    const cached = idempotencyCheck(idempotencyKey);
+    if (cached) {
+      res.writeHead(cached.status, { "content-type": "application/json" });
+      res.end(JSON.stringify(cached.result));
+      return;
+    }
+
+    // Rate limit
+    const rl = rateLimitCheck(command);
+    if (!rl.ok) {
+      const result = { ok: false, error: "Rate limited", retryAfterMs: rl.retryAfterMs };
+      idempotencyStore(idempotencyKey, result, 429);
+      res.writeHead(429, { "content-type": "application/json" });
+      res.end(JSON.stringify(result));
+      return;
+    }
+
+    // Execute command
+    let result;
+    let status = 200;
+    let ok = true;
+    try {
+      result = await handleAgentCommand(command, args, apiKey);
+    } catch (err) {
+      result = { ok: false, error: err?.message ?? String(err) };
+      status = 500;
+      ok = false;
+    }
+
+    const response = { ok, ...result, command };
+    idempotencyStore(idempotencyKey, response, status);
+
+    auditLog(command, args, response, ok);
+
+    // Post callback event
+    if (agentCallbackUrl) {
+      postCallback("agent.command", { command, args, result: response, ok });
+    }
+
+    // Emit on /agent namespace
+    io.to("agent").emit("agent.command", { command, args, result: response, ok });
+
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(response));
+    return;
+  }
+
+  // Fallback: let socket.io handle other requests (upgrade, etc.)
+  // socket.io handles its own paths; we don't intercept them.
+});
 
 httpServer.listen(PORT, () => {
   console.log(`[socket] Hub running on port ${PORT}`);
