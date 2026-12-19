@@ -32,7 +32,6 @@ const serverSnapshot: AppState = {
   previousLiveOverlayProps: {},
   broadcastMode: "vmix",
   obsUrl: "ws://localhost:4455",
-  obsPassword: "",
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
   previewTabs: {},
@@ -134,8 +133,8 @@ export default function InputStreamOutPage({
     async function resolve() {
       const mode = store.getState().broadcastMode;
       if (mode === "obs") {
-        const { obsUrl, obsPassword } = store.getState();
-        const client = new ObsWebSocketClient(obsUrl, obsPassword);
+        const { obsUrl } = store.getState();
+        const client = new ObsWebSocketClient(obsUrl, "");
         try {
           await client.connect();
           const scenes = await client.getSceneList();

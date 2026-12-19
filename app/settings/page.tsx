@@ -20,7 +20,6 @@ const serverSnapshot: AppState = {
   previousLiveOverlayProps: {},
   broadcastMode: "vmix",
   obsUrl: "ws://localhost:4455",
-  obsPassword: "",
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
   hubDisconnectSeconds: 6,
@@ -93,10 +92,11 @@ export default function SettingsPage() {
   }, []);
 
   async function testConnection() {
-    const { obsUrl, obsPassword } = store.getState();
+    const { obsUrl } = store.getState();
     setTestStatus("testing");
     setTestMessage("");
-    const client = new ObsWebSocketClient(obsUrl, obsPassword);
+    // OBS password comes from the hub env (OBS_PASSWORD), not from browser state
+    const client = new ObsWebSocketClient(obsUrl, "");
     try {
       await client.connect();
       setTestStatus("success");
@@ -190,16 +190,8 @@ export default function SettingsPage() {
                       className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-3 border border-zinc-700 focus:outline-none focus:border-zinc-500"
                     />
                   </div>
-                  <div>
-                    <label className="text-xs text-zinc-500 block mb-1">Password</label>
-                    <input
-                      type="password"
-                      value={state.obsPassword}
-                      onChange={(e) => store.setObsPassword(e.target.value)}
-                      placeholder="OBS WebSocket password"
-                      className="w-full h-8 bg-zinc-800 rounded text-xs text-zinc-300 px-3 border border-zinc-700 focus:outline-none focus:border-zinc-500"
-                    />
-                    <div className="text-[10px] text-zinc-600 mt-1">Leave blank if no password is set in OBS.</div>
+                  <div className="text-[10px] text-zinc-600 mt-1">
+                    OBS password is read from the OBS_PASSWORD env var on the hub. Leave blank in OBS if no password is set.
                   </div>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">

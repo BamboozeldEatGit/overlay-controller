@@ -98,7 +98,7 @@ function emit() {
   listeners.forEach((fn) => fn());
 }
 
-function sendConfig(cfg: { broadcastMode: "vmix" | "obs"; obsUrl: string; obsPassword: string; origin: string }) {
+function sendConfig(cfg: { broadcastMode: "vmix" | "obs"; obsUrl: string; origin: string }) {
   socket?.emit("config:update", cfg);
 }
 
@@ -116,7 +116,6 @@ function ensureSocket() {
     sendConfig({
       broadcastMode: s.broadcastMode,
       obsUrl: s.obsUrl,
-      obsPassword: s.obsPassword,
       origin: window.location.origin,
     });
     emit();

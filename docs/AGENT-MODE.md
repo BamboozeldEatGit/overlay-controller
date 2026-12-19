@@ -20,26 +20,37 @@ Hub (socket-server.mjs, port 3002)
 
 ## Setup
 
-1. Copy `.env.example` to `.env.local` (Next.js) and `.env` (hub).
+1. Copy `.env.example` to `.env` (hub).
 2. Set `AGENT_API_KEY` — **required**. If unset, Agent Mode returns 403 on all routes.
-3. Optionally set `AGENT_ADMIN_KEY` for admin-only commands (stream/record/obs.request).
+3. Optionally set `AGENT_ADMIN_KEY` for admin-only commands. The admin key also works as
+   an agent key (any command).
 4. Optionally set `AGENT_ALLOWED_SCENES` to restrict `obs.scene` to specific scene names.
 5. Optionally set `AGENT_CALLBACK_URL` to receive webhook events.
-6. Start the hub: `npm run socket` (or `npm run dev` which starts both).
-7. Start Next.js: `npm run dev` (port 3001).
+6. Optionally set `AGENT_LIVE_PATCH_ALLOW` as JSON `{"overlayId":["propKey"]}` to allow
+   live.patch on specific overlay props.
+7. Set `OBS_URL` and `OBS_PASSWORD` for the hub's OBS WebSocket connection.
+8. Start the hub: `npm run socket` (or `npm run dev` which starts both).
+9. Start Next.js: `npm run dev` (port 3001).
 
 ## Authentication
 
-Every agent request must include:
+Every agent HTTP request must include:
 
 ```
-Authorization: Bearer <AGENT_API_KEY>
+Authorization: Bearer <AGENT_API_KEY or AGENT_ADMIN_KEY>
+```
+
+Socket.io `/agent` namespace connections must include `token` in handshake auth:
+
+```
+io("http://localhost:3002/agent", { auth: { token: "AGENT_API_KEY" } })
 ```
 
 If `AGENT_API_KEY` is not set in the hub env, all agent routes return `403`.
 
 Admin commands (`obs.startStream`, `obs.stopStream`, `obs.startRecord`, `obs.stopRecord`,
-`obs.request`) additionally require `AGENT_ADMIN_KEY` and the bearer token must match it.
+`obs.request`, `hub:set-callback-url`, `agent:freeze`, `agent:set-enabled`) require the
+`AGENT_ADMIN_KEY`. The admin key also works as a regular agent key.
 
 ## Endpoints
 

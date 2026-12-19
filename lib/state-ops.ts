@@ -50,7 +50,6 @@ export interface AppState {
   previousLiveOverlayProps: Record<string, Record<string, any>>;
   broadcastMode: "vmix" | "obs";
   obsUrl: string;
-  obsPassword: string;
   obsConnected: boolean;
   sceneTransitionVideoEndedAt: number | null;
   addedOverlays?: string[];

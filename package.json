@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently -n next,socket -c cyan,green \"next dev -p 3001\" \"node socket-server.mjs\"",
-    "socket": "node socket-server.mjs",
+    "dev": "concurrently -n next,socket -c cyan,green \"next dev -p 3001\" \"node --env-file-if-exists=.env socket-server.mjs\"",
+    "socket": "node --env-file-if-exists=.env socket-server.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"

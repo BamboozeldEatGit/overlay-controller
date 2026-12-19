@@ -18,7 +18,6 @@ const serverSnapshot: AppState = {
   previousLiveOverlayProps: {},
   broadcastMode: "vmix",
   obsUrl: "ws://localhost:4455",
-  obsPassword: "",
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
   previewTabs: {},

@@ -171,7 +171,6 @@ const defaultState: AppState = {
   previousLiveOverlayProps: JSON.parse(JSON.stringify(defaults)),
   broadcastMode: "vmix",
   obsUrl: "ws://localhost:4455",
-  obsPassword: "",
   obsConnected: false,
   sceneTransitionVideoEndedAt: null,
   addedOverlays: [],
@@ -207,7 +206,6 @@ function createStore() {
         previousLiveOverlayProps: parsed.previousLiveOverlayProps ? mergeOverlayProps(parsed.previousLiveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
         broadcastMode: parsed.broadcastMode ?? "vmix",
         obsUrl: parsed.obsUrl ?? "ws://localhost:4455",
-        obsPassword: parsed.obsPassword ?? "",
         obsConnected: parsed.obsConnected ?? false,
         sceneTransitionVideoEndedAt: parsed.sceneTransitionVideoEndedAt ?? null,
         addedOverlays: parsed.addedOverlays ?? [],
@@ -350,13 +348,6 @@ function createStore() {
     emit();
   }
 
-  function setObsPassword(password: string) {
-    // Kept for backward compat with Settings UI; stored locally only,
-    // not broadcast to other clients.
-    state = { ...state, obsPassword: password };
-    emit();
-  }
-
   function setObsConnected(connected: boolean) {
     state = opsSetObsConnected(state, connected);
     emit();
@@ -451,7 +442,6 @@ function createStore() {
     setBroadcastActiveKey,
     setBroadcastMode,
     setObsUrl,
-    setObsPassword,
     setObsConnected,
     setSceneTransitionVideoEnded,
     resetSceneTransitionVideoEnded,

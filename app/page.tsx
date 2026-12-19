@@ -88,10 +88,10 @@ export default function LandingPage() {
   }
 
   async function probeObs(): Promise<boolean> {
-    const { obsUrl, obsPassword } = store.getState();
+    const { obsUrl } = store.getState();
     const client = new ObsWebSocketClient(
       obsUrl || "ws://localhost:4455",
-      obsPassword || ""
+      ""
     );
     try {
       await client.connect();
